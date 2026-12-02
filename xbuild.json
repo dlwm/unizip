@@ -1,0 +1,61 @@
+{
+  "label": "UniZip",
+  "outputs": {
+    "default": [
+      "dist/UniZip.app"
+    ],
+    "cli": [
+      "target/debug/unizip",
+      ".engine/runtime"
+    ]
+  },
+  "build": {
+    "default": [
+      {
+        "args": ["bash", "scripts/prepare-engines.sh"],
+        "anchor": "准备压缩引擎",
+        "progress": [{"match": "准备 libarchive-3.8.11.tar.gz", "percent": 0}, {"match": "准备 7zip-26.06.tar.gz", "percent": 15}, {"match": "解包并修补源码", "percent": 30}, {"match": "配置 libarchive", "percent": 40}, {"match": "编译 libarchive", "percent": 48}, {"match": "编译 7-Zip 引擎", "percent": 72}, {"match": "整理引擎与许可证", "percent": 96}]
+      },
+      {
+        "args": ["bash", "scripts/package-macos.sh"],
+        "env": {
+          "CARGO_TARGET_DIR": "${XBUILD_CACHE_DIR}/cargo",
+          "UNIZIP_DIST_DIR": "dist"
+        }
+      }
+    ],
+    "cli": [
+      {
+        "args": ["bash", "scripts/prepare-engines.sh"],
+        "anchor": "准备压缩引擎",
+        "progress": [{"match": "准备 libarchive-3.8.11.tar.gz", "percent": 0}, {"match": "准备 7zip-26.06.tar.gz", "percent": 15}, {"match": "解包并修补源码", "percent": 30}, {"match": "配置 libarchive", "percent": 40}, {"match": "编译 libarchive", "percent": 48}, {"match": "编译 7-Zip 引擎", "percent": 72}, {"match": "整理引擎与许可证", "percent": 96}]
+      },
+      {
+        "args": ["cargo", "build", "--locked", "--no-default-features", "--target-dir", "target"]
+      }
+    ],
+    "windows": [
+      {
+        "args": ["bash", "scripts/package-windows-cross.sh"],
+        "toolchains": ["msvc"],
+        "env": { "UNIZIP_DIST_DIR": "dist/windows-x64" }
+      }
+    ]
+  },
+  "package": {
+    "macos": {
+      "target": "default",
+      "artifacts": ["dist/current/UniZip-macOS.dmg"]
+    },
+    "windows": {
+      "target": "windows",
+      "artifacts": ["dist/windows-x64/current/UniZip_x64-setup.exe"]
+    }
+  },
+  "clean": [
+    ".engine",
+    "dist/UniZip.app",
+    "gen",
+    "target"
+  ]
+}

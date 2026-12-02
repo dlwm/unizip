@@ -1,0 +1,40 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "UniZip",
+  "version": "1.1.0",
+  "identifier": "app.unizip.desktop",
+  "build": {
+    "frontendDist": "ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "UniZip",
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "width": 1120,
+        "height": 760,
+        "minWidth": 700,
+        "minHeight": 530
+      }
+    ],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; frame-src 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "category": "Utilities",
+    "icon": [
+      "icons/icon.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "shortDescription": "Desktop archive manager",
+    "longDescription": "UniZip opens, checks, extracts and creates local archives."
+  },
+  "mainBinaryName": "unizip"
+}

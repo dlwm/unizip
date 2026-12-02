@@ -1,0 +1,25 @@
+{
+  "bundle": {
+    "resources": {
+      "icons/archive/": "archive-icons/",
+      ".engine/runtime/UniZipExplorer.dll": "UniZipExplorer.dll",
+      ".engine/runtime/explorer/": "",
+      ".engine/runtime/archive.dll": "archive.dll",
+      ".engine/runtime/unizip7.dll": "unizip7.dll",
+      ".engine/runtime/licenses/": "licenses/"
+    },
+    "targets": ["msi", "nsis"],
+    "fileAssociations": [],
+    "windows": {
+      "bundleVCRuntime": true,
+      "wix": {
+        "fragmentPaths": ["packaging/windows/msi-integration.wxs"],
+        "componentRefs": ["UniZipMsiMarker"]
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "packaging/windows/open-with.nsh"
+      }
+    }
+  }
+}

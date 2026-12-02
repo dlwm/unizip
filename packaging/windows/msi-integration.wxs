@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="UniZipMsiMarker" Guid="*">
+        <RegistryValue Root="HKLM" Key="Software\UniZip\Installer" Name="MSI"
+                       Value="1" Type="integer" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <!-- Tauri's WiX template runs Path with LAUNCHAPPARGS when the ExitDialog checkbox is selected. -->
+    <CustomAction Id="UniZipShellLabel" Property="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT"
+                  Value="Add UniZip commands to the File Explorer context menu" />
+    <CustomAction Id="UniZipShellHint" Property="WIXUI_EXITDIALOGOPTIONALTEXT"
+                  Value="You can turn these commands on or off later in UniZip Settings." />
+    <CustomAction Id="UniZipShellUnchecked" Property="WIXUI_EXITDIALOGOPTIONALCHECKBOX"
+                  Value="[UNIZIP_UNSET]" />
+    <CustomAction Id="UniZipShellArguments" Property="LAUNCHAPPARGS"
+                  Value="--shell-integration enable" />
+    <InstallUISequence>
+      <Custom Action="UniZipShellLabel" After="CostFinalize">NOT Installed AND UILevel = 5</Custom>
+      <Custom Action="UniZipShellHint" After="UniZipShellLabel">NOT Installed AND UILevel = 5</Custom>
+      <Custom Action="UniZipShellUnchecked" After="UniZipShellHint">NOT Installed AND UILevel = 5</Custom>
+      <Custom Action="UniZipShellArguments" After="UniZipShellUnchecked">NOT Installed AND UILevel = 5</Custom>
+    </InstallUISequence>
+
+    <CustomAction Id="UniZipSkipShell" FileKey="Path" ExeCommand="--shell-integration skip-install"
+                  Impersonate="yes" Return="asyncNoWait" />
+    <UI>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="UniZipSkipShell"
+               Order="1">NOT Installed AND UILevel = 5 AND NOT WIXUI_EXITDIALOGOPTIONALCHECKBOX</Publish>
+    </UI>
+
+    <CustomAction Id="UniZipRemoveShell" FileKey="Path" ExeCommand="--shell-integration uninstall"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="UniZipRemoveShell" Before="RemoveFiles">REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+    </InstallExecuteSequence>
+  </Fragment>
+</Wix>

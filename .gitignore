@@ -1,0 +1,12 @@
+# Build outputs and downloaded engines
+/target/
+/dist/
+/.engine/
+/gen/
+
+# Local development notes and caches
+/.local/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

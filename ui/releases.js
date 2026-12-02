@@ -1,0 +1,165 @@
+"use strict";
+
+const releases = [
+  {
+    version: "1.1.0",
+    date: "2026-12-03",
+    changes: [
+      "Windows 11 可右键选择「UniZip → 压缩到…」，把多个文件和文件夹加入同一个压缩包。一级菜单提供 UniZip 图标。",
+      "文件列表支持框选和键盘连续选择。抓住选中的文件名，可将整组选区拖到访达或 Windows 资源管理器。",
+      "把外部文件拖到可编辑 ZIP 的文件列表，可添加到当前包内目录并另存副本。macOS 的访达「打开方式」新增归档格式声明。",
+      "Windows 菜单扩展使用新的测试证书，旧版用户可从设置中的右键菜单打开随包公钥证书。",
+    ],
+  },
+  {
+    version: "1.0.0",
+    date: "2026-11-30",
+    changes: [
+      "Finder 右键压缩打开独立双栏小窗。压缩时窗口缩小，显示 macOS 原生进度条，完成后可打开归档或显示保存位置。",
+      "Windows 11 一级右键菜单支持打开归档、解压到当前文件夹和选择解压位置。当前文件夹解压会为每个归档创建同名目录，遇到同名自动编号。",
+      "Windows 新增 27 种压缩格式图标，并提供直达系统默认应用设置的入口。",
+      "文件名错误会指出具体名称和原因。文件名里已有的 Unicode 替换字符可以原样压缩和解压。",
+    ],
+  },
+  {
+    version: "0.30.0",
+    date: "2026-11-27",
+    changes: [
+      "可以把 ZIP 或 ZIP64 附加到载体文件并另存副本。UniZip 可按内容识别和浏览内嵌归档。",
+      "解压时检查目标磁盘余量。普通 ZIP 会核对目录和数据边界，源归档或分卷变化时提示重新打开。",
+      "长文件名保留真实扩展名，脚本、快捷方式和可执行类型更醒目。",
+      "Windows 解码进程限制动态代码和远程库加载。目标卷无法保存下载来源标记时会提示。",
+    ],
+  },
+  {
+    version: "0.29.1",
+    date: "2026-11-22",
+    changes: [
+      "主窗口恢复紧凑的独立标题栏、工具栏和档案列表。",
+      "工具栏解压使用轻量浮层。深色外观改用石墨灰与琥珀黄。",
+    ],
+  },
+  {
+    version: "0.29.0",
+    date: "2026-11-22",
+    changes: [
+      "统一标题栏和工具栏，归档视图直接显示两个常用解压入口。",
+      "解压面板突出保存位置，高级选项按需展开。外观设置新增暖白 · 松绿配色。",
+    ],
+  },
+  {
+    version: "0.28.0",
+    date: "2026-11-22",
+    changes: [
+      "macOS 访达新增「解压到当前文件夹」和「解压到…」，默认跳过同名项。",
+      "精简访达解压界面，并将批量解压的保存位置移到顶部。",
+    ],
+  },
+  {
+    version: "0.27.2",
+    date: "2026-11-22",
+    changes: ["macOS 的右键菜单指引可直接打开访达的快速操作设置，并刷新已添加的操作。"],
+  },
+  {
+    version: "0.27.1",
+    date: "2026-11-22",
+    changes: ["macOS 启用访达右键菜单时弹出设置指引，可直接打开系统设置检查服务。"],
+  },
+  {
+    version: "0.27.0",
+    date: "2026-11-22",
+    changes: [
+      "macOS 访达新增「用 UniZip 压缩」和「用 UniZip 打开」，可与「用 UniZip 解压」一起启用或关闭。",
+    ],
+  },
+  {
+    version: "0.26.1",
+    date: "2026-11-22",
+    changes: ["在窗口顶部显示当前版本号，点击即可查看更新记录。"],
+  },
+  {
+    version: "0.26.0",
+    date: "2026-11-22",
+    changes: [
+      "单次和批量解压可合并到已有目录。",
+      "同名文件可选择停止、跳过或覆盖，写入中断时保留已写入的结果。",
+    ],
+  },
+  {
+    version: "0.25.0",
+    date: "2026-11-22",
+    changes: [
+      "新增快捷解压和智能解压，可直接输出唯一的顶层文件或目录。",
+      "单次和批量任务可复用最近保存位置，并可设置默认输出方式。",
+    ],
+  },
+  {
+    version: "0.24.0",
+    date: "2026-11-22",
+    changes: [
+      "ZIP 副本可重命名目录、移动文件或目录、新建空目录和替换文件内容。",
+    ],
+  },
+  {
+    version: "0.23.0",
+    date: "2026-11-22",
+    changes: [
+      "按通配符成组选中条目，支持跨页匹配、反选和连续勾选。",
+      "可单独校验所选文件，并从归档属性导出 UTF-8 目录清单。",
+    ],
+  },
+  {
+    version: "0.22.0",
+    date: "2026-11-22",
+    changes: [
+      "可直接浏览内层归档，返回外层时保留目录、搜索、页次和勾选。",
+      "可保存单次和批量解压的默认目录结构。",
+    ],
+  },
+  {
+    version: "0.21.0",
+    date: "2026-11-22",
+    changes: ["解压时可保留原目录、去掉唯一的外层目录或平铺文件。"],
+  },
+  {
+    version: "0.20.0",
+    date: "2026-11-22",
+    changes: ["归档条目新增右键菜单，支持直接将单个文件另存到指定位置。"],
+  },
+];
+
+function initializeVersionDisplay() {
+  const version = $("app-version");
+  const dialog = $("release-notes");
+  const entries = $("release-entries");
+
+  if (/^Mac/.test(navigator.platform)) document.documentElement.dataset.macTitlebar = "";
+
+  version.addEventListener("click", () => {
+    if (modalOpen()) return;
+    entryMenu.close();
+    dialog.showModal();
+    entries.scrollTop = 0;
+  });
+  $("release-close").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", drainPending);
+
+  if (!tauri?.app?.getVersion) return;
+  void tauri.app.getVersion().then(current => {
+    version.textContent = "v" + current;
+    version.setAttribute("aria-label", "版本 v" + current + "，查看更新记录");
+    entries.replaceChildren(...releases.map(release => {
+      const section = element("section", "release");
+      if (release.version === current) section.classList.add("current");
+      const heading = element("div", "release-heading");
+      const date = element("time", "", release.date);
+      date.dateTime = release.date;
+      heading.append(element("h3", "", "v" + release.version), date);
+      const changes = element("ul");
+      changes.append(...release.changes.map(change => element("li", "", change)));
+      section.append(heading, changes);
+      return section;
+    }));
+    version.hidden = false;
+  }).catch(() => {});
+}

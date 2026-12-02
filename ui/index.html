@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UniZip</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="batch.js" defer></script>
+  <script src="quick-extract.js" defer></script>
+  <script src="properties.js" defer></script>
+  <script src="presets.js" defer></script>
+  <script src="entry-menu.js" defer></script>
+  <script src="selection.js" defer></script>
+  <script src="releases.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="application">
+    <header class="app-titlebar" data-tauri-drag-region>
+      <span class="app-name" data-tauri-drag-region>UniZip</span>
+      <button type="button" id="app-version" class="app-version" title="查看更新记录"
+        aria-haspopup="dialog" aria-controls="release-notes" hidden></button>
+    </header>
+    <header class="toolbar" aria-label="归档工具栏">
+      <div class="toolbar-commands">
+        <div class="command-group">
+          <button class="tool" id="open" data-icon="folder-open" aria-label="打开压缩包" title="打开压缩包">打开</button>
+          <button class="tool" id="new" data-icon="plus" aria-label="新建压缩包" title="新建压缩包">新建</button>
+          <button class="tool tool-more" id="new-more" data-icon="down" type="button"
+            aria-label="更多新建选项" title="更多新建选项" aria-haspopup="menu" aria-controls="entry-menu" aria-expanded="false"></button>
+        </div>
+        <div class="command-group">
+          <button class="tool" id="extract" data-icon="download" aria-haspopup="dialog"
+            aria-controls="operation" aria-expanded="false" disabled>解压</button>
+          <button class="tool tool-more" id="extract-more" data-icon="down" type="button"
+            aria-label="更多解压选项" title="更多解压选项" aria-haspopup="menu" aria-controls="entry-menu" aria-expanded="false" disabled></button>
+          <button class="tool" id="batch" data-icon="stack-download" aria-label="批量处理" title="批量处理">批量</button>
+          <button class="tool" id="preview" data-icon="eye" title="预览选中的文本文件" disabled>预览</button>
+          <button class="tool" id="test" data-icon="check-circle" title="校验归档内容" disabled>校验</button>
+          <button class="tool" id="convert" data-icon="convert" title="转换当前归档的格式" disabled>转换</button>
+          <button class="tool" id="revise" data-icon="edit" title="修改 ZIP 中的文件与目录" hidden>编辑 ZIP</button>
+        </div>
+      </div>
+      <div class="toolbar-filter" id="toolbar-filter">
+        <label class="filter search">
+          <span data-icon="search"></span><span class="sr-only">搜索归档内容</span>
+          <input id="search" type="search" placeholder="搜索整个归档" disabled>
+        </label>
+      </div>
+    </header>
+    <div class="shell">
+      <aside class="sidebar">
+        <nav aria-label="工作区">
+          <button class="nav active" id="nav-work" data-icon="layers">压缩包</button>
+          <button class="nav" id="nav-vault" data-icon="key">密码字典</button>
+          <button class="nav" id="nav-info" data-icon="shield">格式与安全</button>
+          <button class="nav" id="nav-settings" data-icon="settings">设置</button>
+        </nav>
+        <section class="history" aria-label="最近打开">
+          <div class="side-heading">最近打开 <button id="clear-recent" class="quiet" type="button" hidden>清空</button></div>
+          <div id="recents" class="recent-list"></div>
+        </section>
+      </aside>
+      <main class="main">
+        <section id="workspace" class="workspace" aria-label="压缩包">
+          <header class="document-bar">
+            <span class="document-icon" data-icon="archive"></span>
+            <h1 id="archive-name">未打开压缩包</h1>
+            <p id="archive-meta"></p>
+            <button class="button secondary" id="properties" aria-label="归档属性" title="归档属性" disabled>属性</button>
+            <button class="button icon-only" id="reload" data-icon="refresh" aria-label="重新读取" title="重新读取" disabled></button>
+          </header>
+          <div class="path-bar">
+            <button class="button secondary" id="outer-archive" data-icon="left" hidden>返回外层</button>
+            <button class="button icon-only" id="parent-folder" data-icon="up" aria-label="上一级文件夹" aria-keyshortcuts="Alt+ArrowUp Meta+ArrowUp" title="上一级文件夹（⌘↑ / Alt+↑）" disabled></button>
+            <nav id="crumbs" class="crumbs" aria-label="归档文件夹"></nav>
+            <label class="filter encoding">
+              <span data-icon="language"></span><span class="sr-only">文件名编码</span>
+              <select id="encoding" disabled>
+                <option value="auto">自动编码</option><option value="utf8">UTF-8</option>
+                <option value="gb18030">简体中文 · GB18030</option><option value="big5">繁体中文 · Big5</option>
+                <option value="cp932">日文 · CP932</option><option value="cp949">韩文 · CP949</option>
+                <option value="cp437">DOS · CP437</option><option value="cp850">DOS · CP850</option>
+                <option value="cp866">俄文 DOS · CP866</option><option value="windows1251">西里尔文 · CP1251</option>
+                <option value="windows1252">西欧 · CP1252</option><option value="koi8r">俄文 · KOI8-R</option>
+              </select>
+            </label>
+          </div>
+          <div class="embedded-actions" id="embedded-actions" hidden>
+            <button type="button" class="button secondary" id="scan-embedded" data-icon="search">查找其他压缩包</button>
+            <label id="embedded-choice" hidden>内嵌压缩包 <select id="embedded-select"></select></label>
+            <button type="button" class="button secondary" id="save-embedded" data-icon="download" hidden>另存 ZIP…</button>
+            <span id="embedded-save-note" class="selection-note" hidden>此归档依赖外层偏移，可直接解压其中的文件。</span>
+          </div>
+          <p class="notice" id="blocked-banner" hidden></p>
+          <div class="table-scroll" id="file-list" tabindex="0" aria-label="文件列表，可从空白处拖动框选">
+            <table>
+              <thead><tr>
+                <th scope="col" aria-sort="ascending"><button class="sort active" data-sort="name">名称</button></th>
+                <th class="archive-size" scope="col"><button class="sort" data-sort="size">大小</button></th>
+                <th class="archive-modified" scope="col"><button class="sort" data-sort="modified">修改时间</button></th>
+              </tr></thead>
+              <tbody id="rows"></tbody>
+            </table>
+            <div id="dropzone" class="dropzone">
+              <div id="welcome">
+                <span class="drop-icon" data-icon="archive"></span>
+                <h2>拖放文件到这里</h2>
+                <p>也可以从工具栏打开本地文件。</p>
+              </div>
+              <p id="table-empty" class="table-empty" hidden></p>
+            </div>
+          </div>
+          <div class="zip-drop-hint" aria-hidden="true">松开以添加到当前 ZIP 目录</div>
+          <div class="table-footer">
+            <div class="table-selection">
+              <button id="selection-tools" class="button secondary" type="button" aria-haspopup="dialog" disabled>选择…</button>
+              <span id="table-count">0 项</span>
+              <button id="clear-selection" class="quiet" type="button" title="清空整个归档的选择" hidden>清空选择</button>
+            </div>
+            <div class="paging" id="paging" hidden>
+              <button id="prev" class="button icon-only" data-icon="left" aria-label="上一页"></button>
+              <span id="page-number"></span>
+              <button id="next" class="button icon-only" data-icon="right" aria-label="下一页"></button>
+            </div>
+          </div>
+        </section>
+        <section id="vault" class="panel" hidden>
+          <header class="panel-heading">
+            <h1>密码字典</h1>
+            <button type="button" id="vault-add" class="button secondary" data-icon="plus">添加密码</button>
+          </header>
+          <p class="panel-note">保存的密码可在解压和校验时选用。</p>
+          <div class="vault-table">
+            <div class="vault-column">名称</div>
+            <div id="vault-list"></div>
+            <div id="vault-state" class="panel-state" role="status">正在读取密码字典…</div>
+            <button type="button" id="vault-retry" class="button secondary vault-retry" hidden>重新读取</button>
+          </div>
+        </section>
+        <section id="info" class="panel" hidden>
+          <header class="panel-heading">
+            <h1>格式与安全</h1>
+            <span id="engine-label" class="engine-label"></span>
+          </header>
+          <section class="facts">
+            <h2>格式支持</h2>
+            <dl>
+              <div><dt>浏览与解压</dt><dd>ZIP、ZIPX、RAR、RAR5、7z、TAR、CPIO、AR、CAB、LHA、LZH、XAR、ISO、UDF、ARJ、CHM、MSI、WIM、DMG、VHD、VHDX、QCOW2 等。</dd></div>
+              <div><dt>压缩层</dt><dd>GZIP、BZIP2、XZ、LZIP、LZMA、LZ4、Zstandard、Unix Compress。</dd></div>
+              <div><dt>新建</dt><dd>ZIP、7z、TAR、TAR.GZ。ZIP 和 7z 支持 AES-256，7z 可加密文件名。</dd></div>
+              <div><dt>兼容性</dt><dd>旧文件名可切换编码。分卷请从第一卷打开。不同文件使用不同密码时可分批解压。</dd></div>
+            </dl>
+          </section>
+          <section class="facts">
+            <h2>安全边界</h2>
+            <dl>
+              <div><dt>输出</dt><dd>解压先写入暂存区，校验完成后发布。合并时按所选同名策略处理。</dd></div>
+              <div><dt>校验与预览</dt><dd>读取归档数据并核对可用的 CRC 或哈希。文本预览上限为 256 KiB。</dd></div>
+              <div><dt>文件路径</dt><dd>拦截不安全的路径、链接和特殊文件，并检查名称冲突。</dd></div>
+              <div><dt>进程隔离</dt><dd id="decoder-isolation">正在检测…</dd></div>
+              <div><dt>资源限制</dt><dd>单文件 32 GiB、单次 128 GiB、最多 100,000 项、最长 30 分钟。</dd></div>
+            </dl>
+          </section>
+        </section>
+        <section id="settings" class="panel" hidden>
+          <header class="panel-heading"><h1>设置</h1></header>
+          <section class="facts">
+            <h2>外观</h2>
+            <label class="settings-field" for="appearance">
+              窗口配色
+              <select id="appearance">
+                <option value="system">跟随系统</option>
+                <option value="light">浅色 · 原生蓝</option>
+                <option value="pine">暖白 · 松绿</option>
+                <option value="dark">深色 · 石墨琥珀</option>
+              </select>
+            </label>
+          </section>
+          <section class="facts">
+            <h2>解压</h2>
+            <label class="settings-field" for="default-extract-layout">
+              默认目录结构
+              <select id="default-extract-layout"></select>
+            </label>
+            <label class="settings-field" for="default-extract-placement">
+              默认输出方式
+              <select id="default-extract-placement"></select>
+            </label>
+            <div class="settings-field">
+              <button type="button" class="button secondary" id="clear-destinations" disabled>清空最近保存位置</button>
+            </div>
+          </section>
+          <section class="facts">
+            <h2>右键菜单</h2>
+            <div class="integration-row">
+              <div>
+                <p id="integration-description" class="panel-note">在文件管理器中添加 UniZip 归档操作。</p>
+                <p id="integration-state" class="panel-note" role="status">正在读取注册状态…</p>
+              </div>
+              <div class="integration-actions">
+                <button type="button" id="integration-guide-open" class="button secondary" hidden>检查访达菜单…</button>
+                <button type="button" id="integration-signature" class="button secondary" hidden>查看扩展属性…</button>
+                <button type="button" id="menu-certificate" class="button secondary" hidden>打开随包证书…</button>
+                <button type="button" id="archive-defaults" class="button secondary" hidden>选择默认压缩格式…</button>
+                <button type="button" id="integration-toggle" class="button secondary" hidden>开启</button>
+                <button type="button" id="integration-disable" class="button secondary" hidden>关闭</button>
+                <button type="button" id="integration-retry" class="button secondary" hidden>重新读取</button>
+              </div>
+            </div>
+            <p id="integration-error" class="error-copy" role="alert" hidden></p>
+          </section>
+        </section>
+      </main>
+    </div>
+    <footer class="status">
+      <div class="status-content">
+        <span id="status-label" role="status">就绪</span>
+        <div id="activity" class="activity" role="status" hidden>
+          <span class="spinner" aria-hidden="true"></span><strong id="activity-title"></strong><span id="activity-detail"></span>
+        </div>
+      </div>
+      <div class="status-actions">
+        <button class="button secondary" id="cancel" hidden>取消任务</button>
+        <button id="open-result" class="quiet" data-icon="archive" hidden><span id="open-result-label">打开新归档</span></button>
+        <button id="reveal" class="quiet" data-icon="folder-open" hidden>显示输出位置</button>
+      </div>
+    </footer>
+  </div>
+
+  <dialog id="release-notes" aria-labelledby="release-title">
+    <div class="dialog-heading">
+      <h2 id="release-title">更新记录</h2>
+      <button type="button" class="button icon-only" id="release-close" data-icon="close"
+        aria-label="关闭更新记录" autofocus></button>
+    </div>
+    <div class="release-entries" id="release-entries" tabindex="0" aria-label="版本列表"></div>
+  </dialog>
+  <section id="quick-create-result" aria-label="压缩进度与结果"></section>
+
+  <div id="entry-menu" role="menu" aria-label="归档操作" hidden></div>
+  <dialog id="selection-dialog" aria-labelledby="selection-title">
+    <form id="selection-form">
+      <div class="dialog-heading">
+        <h2 id="selection-title">选择归档条目</h2>
+        <button type="button" class="button icon-only" id="selection-close" data-icon="close" aria-label="关闭选择"></button>
+      </div>
+      <div class="dialog-body">
+        <div class="input-buttons selection-actions">
+          <button type="button" class="button secondary" id="selection-page">选中本页</button>
+          <button type="button" class="button secondary" id="selection-all">选中整个列表</button>
+          <button type="button" class="button secondary" id="selection-invert">反选列表</button>
+          <button type="button" class="button secondary" id="selection-clear">清空选择</button>
+        </div>
+        <label>文件名规则<textarea id="selection-mask" rows="3" maxlength="512" spellcheck="false"
+          placeholder="*.jpg" aria-describedby="selection-hint" autofocus></textarea></label>
+        <p class="selection-note" id="selection-hint">每行一条。* 匹配任意字符，? 匹配单个字符。含 / 时匹配归档内路径。</p>
+        <label>匹配范围<select id="selection-scope"><option value="list">当前列表的所有页</option>
+          <option value="archive">整个归档</option></select></label>
+        <p class="error-copy" id="selection-error" role="alert" hidden></p>
+      </div>
+      <div class="dialog-footer">
+        <button type="submit" class="button secondary" value="remove">取消选择匹配项</button>
+        <button type="submit" class="button primary" value="add">选择匹配项</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="integration-dialog" aria-labelledby="integration-title" aria-describedby="integration-consent">
+    <div class="dialog-heading"><h2 id="integration-title">启用右键菜单？</h2></div>
+    <div class="dialog-body">
+      <p id="integration-consent" class="selection-note"></p>
+      <p class="selection-note">此操作会保留已有默认应用。你可以稍后在「设置 → 右键菜单」开启或关闭。</p>
+      <p id="integration-dialog-error" class="error-copy" role="alert" hidden></p>
+      <button type="button" id="dialog-menu-certificate" class="button secondary" hidden>打开随包证书…</button>
+      <button type="button" id="integration-dialog-signature" class="button secondary" hidden>查看扩展属性…</button>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="button secondary" id="integration-later" autofocus>暂不启用</button>
+      <button type="button" class="button primary" id="integration-enable">启用</button>
+    </div>
+  </dialog>
+
+  <dialog id="integration-guide" aria-labelledby="integration-guide-title" aria-describedby="integration-guide-note">
+    <div class="dialog-heading"><h2 id="integration-guide-title">在访达显示右键操作</h2></div>
+    <div class="dialog-body">
+      <p id="integration-guide-note" class="selection-note">操作已添加。展开访达右键菜单里的「快速操作」查看。</p>
+      <ol class="integration-steps">
+        <li>如果子菜单里没有 UniZip，点「打开快速操作设置」。</li>
+        <li>在访达的快速操作列表中勾选 UniZip 的「压缩」「打开」「解压到当前文件夹」和「解压到…」。</li>
+      </ol>
+      <p class="selection-note">也可在「系统设置 → 键盘 → 键盘快捷键 → 服务」检查服务菜单。</p>
+      <p id="integration-guide-error" class="error-copy" role="alert" hidden></p>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" id="integration-guide-close" class="button secondary">完成</button>
+      <button type="button" id="integration-guide-services" class="button secondary">打开服务设置</button>
+      <button type="button" id="integration-guide-settings" class="button primary" autofocus>打开快速操作设置</button>
+    </div>
+  </dialog>
+
+  <dialog id="quick-extract" aria-labelledby="quick-extract-title">
+    <form id="quick-extract-form">
+      <div class="dialog-heading"><h2 id="quick-extract-title">解压</h2></div>
+      <div class="dialog-body">
+        <p id="quick-extract-name" class="quick-extract-name"></p>
+        <div class="path-picker quick-extract-location">
+          <span>保存到</span>
+          <output id="quick-extract-folder"></output>
+          <button type="button" id="quick-extract-pick" class="button secondary">选择文件夹…</button>
+        </div>
+        <p class="selection-note">保留原目录，遇到同名项时跳过。</p>
+        <fieldset id="quick-extract-options">
+          <details id="quick-extract-advanced">
+            <summary>编码和密码</summary>
+            <div class="field-grid">
+              <label>文件名编码<select id="quick-extract-encoding"></select></label>
+              <label>密码<input type="password" id="quick-extract-password" maxlength="1024" autocomplete="off"></label>
+            </div>
+            <label id="quick-extract-credential-label" hidden>密码字典<select id="quick-extract-credential"></select></label>
+          </details>
+        </fieldset>
+        <p id="quick-extract-progress" role="status"></p>
+        <p id="quick-extract-error" class="error-copy" role="alert" hidden></p>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" id="quick-extract-reveal" class="button secondary" hidden>显示结果</button>
+        <button type="button" id="quick-extract-close" class="button secondary">关闭</button>
+        <button type="button" id="quick-extract-cancel" class="button secondary" hidden>取消解压</button>
+        <button type="submit" id="quick-extract-start" class="button primary">开始解压</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="batch-dialog" aria-labelledby="batch-title">
+    <form id="batch-form">
+      <div class="dialog-heading">
+        <h2 id="batch-title">批量解压</h2>
+        <div class="batch-modes" role="group" aria-label="批量操作">
+          <button type="button" id="batch-mode-extract" aria-pressed="true">解压</button>
+          <button type="button" id="batch-mode-test" aria-pressed="false">校验</button>
+          <button type="button" id="batch-mode-convert" aria-pressed="false">转换</button>
+        </div>
+        <button class="button icon-only" type="button" id="batch-close" data-icon="close" aria-label="关闭"></button>
+      </div>
+      <div class="dialog-body">
+        <fieldset id="batch-output" class="batch-destination">
+          <div class="field-caption">保存到</div>
+          <div class="path-picker">
+            <output id="batch-destination">各归档所在文件夹</output>
+            <button type="button" class="button secondary" id="batch-pick-destination">选择文件夹</button>
+            <button type="button" class="quiet" id="batch-reset-destination" hidden>恢复默认</button>
+          </div>
+          <select id="batch-recent-destination" aria-label="最近保存位置" hidden></select>
+          <p id="batch-destination-summary" class="selection-note"></p>
+        </fieldset>
+        <div class="batch-actions">
+          <button type="button" class="button secondary" id="batch-add" data-icon="plus" autofocus>添加归档</button>
+          <button type="button" class="button secondary" id="batch-add-folder" data-icon="folder">从文件夹添加</button>
+          <button type="button" class="quiet" id="batch-add-current" hidden>加入当前归档</button>
+          <span id="batch-count">0 个归档</span>
+          <button type="button" class="quiet" id="batch-clear" aria-label="清空队列" hidden>清空</button>
+        </div>
+        <div class="batch-filters" id="batch-filters" role="group" aria-label="筛选结果" hidden>
+          <button type="button" data-batch-filter="all" aria-pressed="true">全部</button>
+          <button type="button" data-batch-filter="complete" aria-pressed="false">已完成</button>
+          <button type="button" data-batch-filter="open" aria-pressed="false">未完成</button>
+          <button type="button" data-batch-filter="failed" aria-pressed="false">失败</button>
+        </div>
+        <div class="batch-list">
+          <table>
+            <thead><tr><th scope="col">归档</th><th scope="col">结果</th><th scope="col"><span class="sr-only">操作</span></th></tr></thead>
+            <tbody id="batch-rows"></tbody>
+          </table>
+          <p id="batch-empty">添加归档，或将多个文件拖到这里。</p>
+        </div>
+        <section id="batch-detail" aria-labelledby="batch-detail-name" hidden>
+          <div class="batch-detail-heading">
+            <h3 id="batch-detail-name"></h3>
+            <button type="button" class="button icon-only" id="batch-detail-close" data-icon="close" aria-label="关闭结果详情"></button>
+          </div>
+          <dl class="properties-facts">
+            <div><dt>归档路径</dt><dd id="batch-detail-source"></dd></div>
+            <div><dt>结果</dt><dd id="batch-detail-result"></dd></div>
+            <div id="batch-detail-output-line" hidden><dt>输出路径</dt><dd id="batch-detail-output"></dd></div>
+          </dl>
+          <button type="button" class="button secondary" id="batch-retry-item" hidden>重试此项</button>
+        </section>
+        <fieldset id="batch-options">
+          <section id="batch-convert-options" hidden>
+            <div class="field-grid">
+              <label>输出格式<select id="batch-convert-format"><option value="zip">ZIP</option><option value="seven_zip">7z</option><option value="tar">TAR</option><option value="tar_gz">TAR.GZ</option></select></label>
+              <label>压缩级别<select id="batch-convert-compression"><option value="1">最快</option><option value="5" selected>标准</option><option value="9">最大压缩</option></select></label>
+            </div>
+            <label>输出保护<select id="batch-convert-protection" disabled required>
+              <option value="">请选择</option><option value="plain">不加密</option><option value="password">设置输出密码</option>
+            </select></label>
+            <label id="batch-convert-password-option" hidden>本次输出密码<input id="batch-convert-password" type="password" maxlength="1024" autocomplete="off" disabled required></label>
+            <label id="batch-convert-encrypt-names-option" class="check-option" hidden><input id="batch-convert-encrypt-names" type="checkbox" checked>加密输出文件名</label>
+            <p class="selection-note">逐个生成转换副本，输出磁盘需要暂存解压数据。重试加密转换时，请再次输入输出密码。</p>
+          </section>
+          <p id="batch-test-hint" class="selection-note" hidden>读取归档数据并检查格式提供的 CRC 或哈希。跳过的条目会标记为部分校验。</p>
+          <details class="batch-advanced">
+            <summary>高级选项</summary>
+            <section id="batch-extract-settings" aria-label="解压选项">
+              <div id="batch-extract-layout-fields">
+                <label>输出方式<select id="batch-extract-placement" aria-describedby="batch-extract-placement-hint">
+                  <option value="folder">新建文件夹</option>
+                  <option value="smart">智能解压</option>
+                  <option value="merge">合并到已有目录</option>
+                </select></label>
+                <p id="batch-extract-placement-hint" class="selection-note" hidden></p>
+                <label id="batch-extract-layout-option">目录结构<select id="batch-extract-layout" aria-describedby="batch-extract-layout-hint">
+                  <option value="preserve">保留原目录</option>
+                  <option value="strip_outer">去掉唯一外层文件夹</option>
+                  <option value="flat">仅保留文件名</option>
+                </select></label>
+                <p id="batch-extract-layout-hint" class="selection-note" hidden></p>
+              </div>
+              <label id="batch-extract-merge-option" hidden>同名处理<select id="batch-extract-merge-conflict" aria-describedby="batch-extract-merge-note">
+                <option value="stop">遇到同名时停止</option>
+                <option value="skip">跳过同名文件或冲突项</option>
+                <option value="overwrite">覆盖同名普通文件</option>
+              </select></label>
+              <p id="batch-extract-merge-note" class="selection-note" hidden>覆盖会替换已有普通文件。链接和类型冲突会使本次合并停止。</p>
+            </section>
+            <label id="batch-conflict-option" class="check-option"><input id="batch-conflict" type="checkbox">同名时保留两份</label>
+            <div class="field-grid">
+              <label>文件名编码<select id="batch-encoding"></select></label>
+              <label><span id="batch-password-caption">本批密码（可选）</span><input id="batch-password" type="password" maxlength="1024" autocomplete="off"></label>
+            </div>
+            <div id="batch-vault" hidden>
+              <span class="field-caption">密码字典</span>
+              <div id="batch-credentials"></div>
+            </div>
+            <p id="batch-vault-note" class="selection-note" hidden></p>
+          </details>
+        </fieldset>
+        <p id="batch-error" class="error-copy" role="alert" hidden></p>
+      </div>
+      <div class="dialog-footer">
+        <span id="batch-summary" role="status"></span>
+        <button type="button" id="batch-cancel" class="button secondary" hidden>取消任务</button>
+        <button type="button" id="batch-report" class="button secondary" hidden>导出报告</button>
+        <button type="button" id="batch-dismiss" class="button secondary">关闭</button>
+        <button type="submit" id="batch-start" class="button primary" disabled>开始解压</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="vault-dialog" aria-labelledby="vault-dialog-title">
+    <form id="vault-form">
+      <div class="dialog-heading"><h2 id="vault-dialog-title">添加密码</h2><button class="button icon-only" id="close-vault" type="button" data-icon="close" aria-label="关闭"></button></div>
+      <div class="dialog-body">
+        <label>名称<input id="vault-label" maxlength="80" required autofocus></label>
+        <label>密码<input id="vault-password" type="password" maxlength="1024" required autocomplete="new-password"></label>
+        <p class="error-copy" id="vault-error" role="alert" hidden></p>
+      </div>
+      <div class="dialog-footer"><button type="button" id="dismiss-vault" class="button secondary">取消</button><button type="submit" class="button primary" id="save-vault">保存密码</button></div>
+    </form>
+  </dialog>
+
+
+  <dialog id="operation" aria-labelledby="operation-title">
+    <form id="operation-form">
+      <div class="dialog-heading"><h2 id="operation-title"></h2><button class="button icon-only" type="button" id="close-dialog" data-icon="close" aria-label="关闭"></button></div>
+      <div class="dialog-body">
+        <section id="revise-options" hidden>
+          <label>修改方式<select id="edit-operation">
+            <option value="add">添加到当前目录</option>
+            <option value="rename">重命名条目</option>
+            <option value="remove">移除所选条目</option>
+            <option value="move">移到其他目录</option>
+            <option value="create_folder">新建空目录</option>
+            <option value="replace">替换文件内容</option>
+          </select></label>
+          <p id="edit-detail" class="selection-note"></p>
+          <label id="rename-option" hidden><span id="rename-label">新的文件名</span><input id="rename" maxlength="255"></label>
+          <label id="new-folder-option" hidden>目录名称<input id="new-folder-name" maxlength="255"></label>
+          <label id="move-option" hidden>目标目录<input id="move-directory" list="move-suggestions"
+            maxlength="1024" placeholder="留空表示根目录" spellcheck="false" aria-describedby="move-hint">
+            <datalist id="move-suggestions"></datalist>
+          </label>
+          <p id="move-hint" class="selection-note" hidden>输入归档内已有的目录路径。</p>
+          <div id="replacement-option" class="path-picker" hidden>
+            <output id="replacement-path">未选替换文件</output>
+            <button class="button secondary" type="button" id="choose-replacement">选择替换文件…</button>
+          </div>
+        </section>
+        <section id="source-options" hidden>
+          <div class="field-caption">压缩来源</div>
+          <div class="input-buttons"><button class="button secondary" id="add-files" type="button" data-icon="file">添加文件</button><button class="button secondary" id="add-folders" type="button" data-icon="folder">添加文件夹</button></div>
+          <p id="source-drop-hint" class="selection-note">也可以将文件或文件夹拖到这里。</p>
+          <ul class="source-list" id="sources"></ul>
+          <div id="source-paging" class="paging" role="group" aria-label="压缩来源分页" hidden>
+            <button type="button" id="source-prev" class="button icon-only" data-icon="left" aria-label="上一页来源"></button>
+            <span id="source-range" aria-live="polite"></span>
+            <button type="button" id="source-next" class="button icon-only" data-icon="right" aria-label="下一页来源"></button>
+          </div>
+        </section>
+        <section id="embedded-create-options" hidden>
+          <div class="field-caption" id="embedded-carrier-caption">载体文件</div>
+          <div class="path-picker">
+            <output id="embedded-carrier-path" aria-labelledby="embedded-carrier-caption"></output>
+            <button class="button secondary" type="button" id="choose-embedded-carrier">选择载体…</button>
+          </div>
+          <div class="field-caption" id="embedded-archive-caption">要嵌入的 ZIP</div>
+          <div class="path-picker">
+            <output id="embedded-archive-path" aria-labelledby="embedded-archive-caption"></output>
+            <button class="button secondary" type="button" id="choose-embedded-archive">选择 ZIP…</button>
+          </div>
+          <p class="selection-note">将 ZIP 原样附加到载体副本末尾。加密和注释会保留，媒体能否播放由播放器决定。</p>
+        </section>
+        <section id="create-options" hidden>
+          <div class="preset-row">
+            <label>压缩预设<select id="preset-choice"></select></label>
+            <button type="button" class="button secondary" id="preset-manage" aria-expanded="false" aria-controls="preset-editor">保存预设…</button>
+          </div>
+          <fieldset id="preset-editor" hidden>
+            <legend id="preset-editor-title">保存压缩预设</legend>
+            <label>预设名称<input id="preset-name" maxlength="60" autocomplete="off" disabled></label>
+            <label class="check-option"><input type="checkbox" id="preset-default">设为新建压缩包的默认预设</label>
+            <p class="selection-note">保存格式、压缩级别、分卷大小和 7z 文件名加密选项。密码和文件路径不会保存。</p>
+            <p class="error-copy" id="preset-error" role="alert" hidden></p>
+            <div class="comment-actions">
+              <button type="button" class="quiet" id="preset-remove" hidden>删除预设</button>
+              <button type="button" class="button secondary" id="preset-copy" hidden>另存为新预设</button>
+              <button type="button" class="button secondary" id="preset-dismiss">取消编辑</button>
+              <button type="button" class="button primary" id="preset-save">保存</button>
+            </div>
+          </fieldset>
+          <div class="field-grid">
+            <label>格式<select id="create-format"><option value="zip">ZIP</option><option value="seven_zip">7z</option><option value="tar">TAR</option><option value="tar_gz">TAR.GZ</option></select></label>
+            <label>压缩级别<select id="compression"><option value="1">最快</option><option value="5" selected>标准</option><option value="9">最大压缩</option></select></label>
+          </div>
+          <label id="volume-option">分卷大小（MiB）<input id="volume-size" type="number" min="1" max="32768" step="1" placeholder="不分卷" aria-describedby="volume-note"></label>
+          <p id="volume-note" class="selection-note" hidden>分卷保存到新文件夹，最多 128 卷。从 .001 首卷打开。</p>
+          <details id="create-zip-comment">
+            <summary>ZIP 注释（可选）</summary>
+            <textarea id="zip-comment" aria-label="新建 ZIP 注释" rows="3"></textarea>
+            <p class="selection-note">ZIP 注释公开可读。</p>
+          </details>
+        </section>
+        <section id="convert-options" hidden>
+          <p class="selection-note">转换整个归档。输出位置需要空间暂存一份解压后的数据。</p>
+          <div class="field-grid">
+            <label>输出格式<select id="convert-format"><option value="zip">ZIP</option><option value="seven_zip">7z</option><option value="tar">TAR</option><option value="tar_gz">TAR.GZ</option></select></label>
+            <label>压缩级别<select id="convert-compression"><option value="1">最快</option><option value="5" selected>标准</option><option value="9">最大压缩</option></select></label>
+          </div>
+          <label>输出保护<select id="convert-protection" disabled required>
+            <option value="">请选择</option><option value="plain">不加密</option><option value="password">设置输出密码</option>
+          </select></label>
+          <label id="convert-password-option" hidden>输出密码<input id="convert-password" type="password" maxlength="1024" autocomplete="off" disabled required></label>
+          <label id="convert-encrypt-names-option" class="check-option" hidden><input id="convert-encrypt-names" type="checkbox" checked>加密输出文件名</label>
+        </section>
+        <p class="selection-note" id="selection-note" hidden></p>
+        <label id="operation-scope-option" hidden><span id="operation-scope-label">解压范围</span><select id="operation-scope">
+          <option value="all">整个归档</option>
+          <option value="selected">仅选中的文件</option>
+        </select></label>
+        <section id="destination-options" hidden>
+          <div class="field-caption">保存到</div>
+          <div class="path-picker">
+            <output id="destination"></output>
+            <label class="destination-select" id="compact-destination-control" hidden>
+              <span data-icon="folder" aria-hidden="true"></span>
+              <span class="sr-only">保存到</span>
+              <select id="compact-destination"></select>
+              <span class="compact-path-tail" aria-hidden="true"><bdi id="compact-path-text"></bdi></span>
+              <span class="compact-path-arrow" data-icon="down" aria-hidden="true"></span>
+            </label>
+            <button class="button secondary" type="button" id="choose-destination">选择文件夹…</button>
+          </div>
+          <fieldset id="compact-extract-mode" hidden>
+            <legend>解压选项</legend>
+            <label><input id="extract-location-here" type="radio" name="extract-location" value="here">解压到当前文件夹</label>
+            <label><input id="extract-location-custom" type="radio" name="extract-location" value="custom">解压到…</label>
+            <p id="compact-placement-note" class="selection-note"></p>
+          </fieldset>
+          <select id="recent-destination" aria-label="最近保存位置" hidden></select>
+          <label id="output-name-option"><span id="output-name-label">输出名称</span><input id="output-name" maxlength="255"></label>
+          <p id="extract-summary" class="selection-note" hidden></p>
+          <details id="extract-advanced" hidden>
+            <summary>高级选项</summary>
+            <div class="field-grid" id="extract-options-grid" hidden>
+              <label id="extract-placement-option">输出方式<select id="extract-placement" aria-describedby="extract-placement-hint">
+                <option value="folder">新建文件夹</option>
+                <option value="smart">智能解压</option>
+                <option value="merge">合并到已有目录</option>
+              </select></label>
+              <label id="extract-layout-option">目录结构<select id="extract-layout" aria-describedby="extract-layout-hint">
+                <option value="preserve">保留原目录</option>
+                <option value="strip_outer">去掉唯一外层文件夹</option>
+                <option value="flat">仅保留文件名</option>
+              </select></label>
+            </div>
+            <p id="extract-placement-hint" class="selection-note" hidden></p>
+            <p id="extract-layout-hint" class="selection-note" hidden></p>
+            <label id="extract-merge-option" hidden>同名处理<select id="extract-merge-conflict" aria-describedby="extract-merge-note">
+              <option value="stop">遇到同名时停止</option>
+              <option value="skip">跳过同名文件或冲突项</option>
+              <option value="overwrite">覆盖同名普通文件</option>
+            </select></label>
+            <p id="extract-merge-note" class="selection-note" hidden>覆盖会替换已有普通文件。链接和类型冲突会使本次合并停止。</p>
+            <label class="check-option" id="extract-conflict-option" hidden><input id="extract-conflict" type="checkbox">同名时保留两份</label>
+          </details>
+        </section>
+        <section id="password-options">
+          <details id="operation-password-details" open>
+            <summary id="operation-password-summary" hidden>密码</summary>
+            <div class="operation-password-fields">
+              <div class="credential-fields">
+                <label id="password-label"><span id="password-caption">密码（可选）</span><input id="password" type="password" maxlength="1024" autocomplete="off"></label>
+                <label id="create-credential-option" hidden>选用已保存的密码<select id="create-credential"></select></label>
+              </div>
+              <label id="encrypt-names-option" class="check-option" hidden><input id="encrypt-names" type="checkbox" checked>加密文件名</label>
+              <details id="vault-options" hidden><summary>从密码字典选择</summary><div id="vault-choices"></div></details>
+            </div>
+          </details>
+        </section>
+        <p class="error-copy" id="dialog-error" role="alert" hidden></p>
+      </div>
+      <div class="dialog-footer"><button type="button" class="button secondary" id="dismiss">取消</button><button class="button primary" type="submit" id="start">开始</button></div>
+    </form>
+  </dialog>
+  <dialog id="archive-properties" aria-labelledby="properties-title">
+    <div class="dialog-heading">
+      <div class="preview-heading"><h2 id="properties-title">归档属性</h2><p id="properties-name"></p></div>
+      <button class="button icon-only" type="button" id="properties-close" data-icon="close" aria-label="关闭属性" autofocus></button>
+    </div>
+    <div class="dialog-body">
+      <dl class="properties-facts">
+        <div><dt>路径</dt><dd id="properties-path"></dd></div>
+        <div><dt>格式</dt><dd id="properties-format"></dd></div>
+        <div><dt>大小</dt><dd id="properties-size"></dd></div>
+        <div><dt>目录统计</dt><dd id="properties-counts"></dd></div>
+      </dl>
+      <div class="properties-inventory" id="properties-inventory">
+        <button class="button secondary" type="button" id="properties-export">导出目录…</button>
+      </div>
+      <section id="properties-comment-section" hidden>
+        <div class="properties-checksum">
+          <span class="field-caption">ZIP 注释</span>
+          <button class="button secondary" type="button" id="properties-edit-comment" hidden>编辑注释</button>
+        </div>
+        <pre id="properties-comment" tabindex="0" hidden></pre>
+        <div id="properties-comment-editor" hidden>
+          <textarea id="properties-comment-input" aria-label="ZIP 注释内容" rows="5"></textarea>
+          <p class="selection-note">ZIP 注释公开可读。</p>
+          <div class="comment-actions">
+            <button class="button secondary" type="button" id="properties-comment-back">返回</button>
+            <button class="button primary" type="button" id="properties-save-comment" disabled>保存 ZIP 副本…</button>
+          </div>
+        </div>
+      </section>
+      <section id="properties-sha-section">
+        <div class="properties-checksum">
+          <span id="properties-scope" class="field-caption"></span>
+          <button class="button secondary" type="button" id="properties-hash">计算</button>
+        </div>
+        <div id="properties-digest" hidden>
+          <input id="properties-value" aria-label="计算得到的 SHA-256" readonly spellcheck="false">
+          <label>预期 SHA-256<input id="properties-expected" placeholder="粘贴 64 位十六进制校验值" autocomplete="off" spellcheck="false"></label>
+          <p class="selection-note" id="properties-match" role="status" hidden></p>
+        </div>
+      </section>
+      <div class="properties-checksum" id="properties-task" hidden>
+        <p class="selection-note" id="properties-progress" role="status"></p>
+        <button class="button secondary" type="button" id="properties-cancel" hidden>取消计算</button>
+      </div>
+      <p class="error-copy" id="properties-error" role="alert" hidden></p>
+    </div>
+  </dialog>
+  <dialog id="preview-dialog" aria-labelledby="preview-title">
+    <div class="dialog-heading">
+      <div class="preview-heading"><h2 id="preview-title"></h2><p id="preview-encoding"></p></div>
+      <button class="button secondary" type="button" id="preview-save" data-icon="download">另存此文件…</button>
+      <button class="button icon-only" type="button" id="close-preview" data-icon="close" aria-label="关闭预览" autofocus></button>
+    </div>
+    <pre id="preview-text" tabindex="0"></pre>
+  </dialog>
+</body>
+</html>
