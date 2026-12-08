@@ -1276,7 +1276,7 @@ function operationDraft() {
   const encryptNames = operation.mode === "create" && $("create-format").value === "seven_zip" && $("encrypt-names").checked
     || operation.mode === "convert" && !$("convert-encrypt-names-option").hidden && $("convert-encrypt-names").checked;
   return JSON.stringify([operation.parent, operation.sources, operation.replacement, operation.carrier, operation.archive,
-    encryptNames, ...fields.map(id => $(id).value)]);
+    encryptNames, operation.mode === "create" && compressionPresets.sourceDelivery, ...fields.map(id => $(id).value)]);
 }
 
 function canDismissOperation() {
@@ -1531,6 +1531,7 @@ function compressionOptions() {
   return {
     format,
     level: $("compression").disabled ? 5 : Number($("compression").value),
+    source_delivery: compressionPresets.sourceDelivery,
     volume_mib: volume.disabled || !volume.value ? null : volume.valueAsNumber,
     encrypt_names: format === "seven_zip" && $("encrypt-names").checked,
   };
@@ -2404,7 +2405,7 @@ function setupQuickCreate() {
   const detail = element("details", "quick-create-advanced");
   detail.id = "quick-create-advanced";
   const fields = element("div", "quick-create-fields");
-  fields.append(document.querySelector(".preset-row"), $("preset-editor"), $("volume-option"),
+  fields.append($("volume-option"),
     $("volume-note"), $("create-zip-comment"), $("password-options"));
   detail.append(summary, fields);
 

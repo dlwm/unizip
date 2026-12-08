@@ -1,7 +1,9 @@
 use super::{ReadAction, Report, create, reading, verify_embedded_source};
 use crate::{
     codec::{Api, Writer},
-    model::{Conversion, EmbeddedTarget, Encoding, Format, Outcome, Problem, Result},
+    model::{
+        Conversion, CreateSettings, EmbeddedTarget, Encoding, Format, Outcome, Problem, Result,
+    },
     paths, zip_scan,
 };
 use std::{fs, io::Write, path::Path};
@@ -83,9 +85,12 @@ pub(super) fn run(
         create(
             stage,
             roots,
-            conversion.format,
-            conversion.level,
-            conversion.protection.encrypt_names(),
+            CreateSettings {
+                format: conversion.format,
+                level: conversion.level,
+                encrypt_names: conversion.protection.encrypt_names(),
+                source_delivery: false,
+            },
             output_passwords,
             report,
         )?

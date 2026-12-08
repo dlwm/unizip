@@ -13,9 +13,9 @@ mod zip_comment;
 use crate::{
     codec::{Api, Reader, Writer},
     model::{
-        self, ArchiveStamp, BatchItem, BatchResult, Conversion, Edit, EmbeddedTarget, Encoding,
-        Entry, Event, ExtractionLayout, ExtractionPlacement, Format, Kind, Listing, MergeConflict,
-        Outcome, Problem, Progress, Result, Split, Task, WorkerError,
+        self, ArchiveStamp, BatchItem, BatchResult, Conversion, CreateSettings, Edit,
+        EmbeddedTarget, Encoding, Entry, Event, ExtractionLayout, ExtractionPlacement, Format,
+        Kind, Listing, MergeConflict, Outcome, Problem, Progress, Result, Split, Task, WorkerError,
     },
     paths::{self, PathTree},
     seven, volumes, zip_scan,
@@ -764,7 +764,7 @@ impl<'a, 'b, W: Write> WriteEntries<'a, 'b, W> {
     }
 
     fn add_local(&mut self, roots: Vec<PathBuf>, directory: &str) -> Result<()> {
-        visit_local(roots, directory, self.entries, |path, name, meta| {
+        visit_local(roots, directory, self.entries, false, |path, name, meta| {
             if meta.is_dir() {
                 self.write(name, None, meta.modified().ok(), |_| Ok(0))
             } else {
@@ -815,6 +815,7 @@ fn visit_local(
     roots: Vec<PathBuf>,
     directory: &str,
     mut seen: usize,
+    source_delivery: bool,
     mut visit: impl FnMut(&Path, &str, fs::Metadata) -> Result<()>,
 ) -> Result<()> {
     let mut stack = Vec::new();
@@ -847,12 +848,19 @@ fn visit_local(
         if directory {
             let mut children = Vec::new();
             for child in fs::read_dir(path)? {
-                check_entry_count(seen + stack.len() + children.len())?;
                 let child = child?;
                 let part = child.file_name();
                 let part = part
                     .to_str()
                     .ok_or_else(|| Problem::new("unsafe_path", "来源文件名无法转换为 Unicode。"))?;
+                // Filter only descendants. An explicitly selected root is always included.
+                if source_delivery
+                    && matches!(part, ".git" | "node_modules" | "target")
+                    && child.file_type()?.is_dir()
+                {
+                    continue;
+                }
+                check_entry_count(seen + stack.len() + children.len())?;
                 children.push((child.path(), format!("{name}/{}", archive_component(part)?)));
             }
             children.sort_unstable_by(|a, b| b.1.cmp(&a.1));
@@ -865,12 +873,16 @@ fn visit_local(
 fn create(
     stage: &Path,
     roots: Vec<PathBuf>,
-    format: Format,
-    level: u8,
-    encrypt_names: bool,
+    settings: CreateSettings,
     passwords: &[String],
     report: &mut Report<'_, impl Write + Send>,
 ) -> Result<Outcome> {
+    let CreateSettings {
+        format,
+        level,
+        encrypt_names,
+        source_delivery,
+    } = settings;
     if roots.is_empty() || roots.len() > model::MAX_ENTRIES || level > 9 || passwords.len() > 1 {
         return Err(Problem::new(
             "options",
@@ -892,7 +904,7 @@ fn create(
     let mut bytes = 0u64;
     let mut files = 0;
     let mut path_bytes = 0;
-    visit_local(roots, "", 0, |source, path, meta| {
+    visit_local(roots, "", 0, source_delivery, |source, path, meta| {
         let directory = meta.is_dir();
         if encrypted_seven {
             tree.insert(path, directory)?;
@@ -1198,9 +1210,7 @@ fn execute(task: Task, report: &mut Report<'_, impl Write + Send>) -> Result<Out
         Task::Create {
             sources,
             stage,
-            format,
-            level,
-            encrypt_names,
+            settings,
             passwords,
             split,
             zip_comment,
@@ -1208,7 +1218,7 @@ fn execute(task: Task, report: &mut Report<'_, impl Write + Send>) -> Result<Out
             let passwords = Zeroizing::new(passwords);
             model::validate_passwords(&passwords)?;
             if let Some(comment) = &zip_comment {
-                if !matches!(format, Format::Zip) {
+                if !matches!(settings.format, Format::Zip) {
                     return Err(Problem::new("options", "此注释选项仅适用于 ZIP。"));
                 }
                 zip_comment::validate(comment)?;
@@ -1217,15 +1227,7 @@ fn execute(task: Task, report: &mut Report<'_, impl Write + Send>) -> Result<Out
                 Some(_) => stage.with_file_name("archive"),
                 None => stage.clone(),
             };
-            let outcome = create(
-                &archive,
-                sources,
-                format,
-                level,
-                encrypt_names,
-                &passwords,
-                report,
-            )?;
+            let outcome = create(&archive, sources, settings, &passwords, report)?;
             if let Some(comment) = zip_comment {
                 zip_comment::apply_to_created(&archive, comment.as_bytes())?;
             }
@@ -1514,10 +1516,8 @@ pub enum Request {
         sources: Vec<PathBuf>,
         parent: PathBuf,
         name: String,
-        format: Format,
-        level: u8,
-        #[serde(default)]
-        encrypt_names: bool,
+        #[serde(flatten)]
+        settings: CreateSettings,
         volume_mib: Option<u32>,
         zip_comment: Option<String>,
     },
@@ -2177,14 +2177,12 @@ fn run_inner(
             sources,
             parent,
             name,
-            format,
-            level,
-            encrypt_names,
+            settings,
             volume_mib,
             zip_comment,
         } => {
             let split = volume_mib
-                .map(|mib| Split::new(name.clone(), format, mib))
+                .map(|mib| Split::new(name.clone(), settings.format, mib))
                 .transpose()?;
             let stage = if split.is_some() {
                 layout = split.clone();
@@ -2195,9 +2193,7 @@ fn run_inner(
             Task::Create {
                 stage,
                 sources,
-                format,
-                level,
-                encrypt_names,
+                settings,
                 split,
                 zip_comment,
                 passwords: std::mem::take(&mut *passwords),
@@ -2843,9 +2839,12 @@ fn cli_create(
         sources: args[start..].iter().map(PathBuf::from).collect(),
         parent: (&args[2]).into(),
         name: args[3].to_string_lossy().into(),
-        format,
-        level: 5,
-        encrypt_names: false,
+        settings: CreateSettings {
+            format,
+            level: 5,
+            encrypt_names: false,
+            source_delivery: false,
+        },
         volume_mib,
         zip_comment: None,
     })

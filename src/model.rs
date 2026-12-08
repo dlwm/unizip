@@ -271,6 +271,16 @@ pub enum Format {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct CreateSettings {
+    pub format: Format,
+    pub level: u8,
+    #[serde(default)]
+    pub encrypt_names: bool,
+    #[serde(default)]
+    pub source_delivery: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Conversion {
     pub format: Format,
     pub level: u8,
@@ -437,10 +447,8 @@ pub enum Task {
     Create {
         sources: Vec<PathBuf>,
         stage: PathBuf,
-        format: Format,
-        level: u8,
-        #[serde(default)]
-        encrypt_names: bool,
+        #[serde(flatten)]
+        settings: CreateSettings,
         passwords: Vec<String>,
         split: Option<Split>,
         zip_comment: Option<String>,

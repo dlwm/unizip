@@ -516,11 +516,12 @@
             <label>压缩预设<select id="preset-choice"></select></label>
             <button type="button" class="button secondary" id="preset-manage" aria-expanded="false" aria-controls="preset-editor">保存预设…</button>
           </div>
+          <p id="source-delivery-note" class="selection-note" hidden>跳过子目录 .git、node_modules 和 target。直接选中的目录仍会打包。</p>
           <fieldset id="preset-editor" hidden>
             <legend id="preset-editor-title">保存压缩预设</legend>
             <label>预设名称<input id="preset-name" maxlength="60" autocomplete="off" disabled></label>
             <label class="check-option"><input type="checkbox" id="preset-default">设为新建压缩包的默认预设</label>
-            <p class="selection-note">保存格式、压缩级别、分卷大小和 7z 文件名加密选项。密码和文件路径不会保存。</p>
+            <p class="selection-note">保存压缩选项及当前的目录排除规则。密码和文件路径不会保存。</p>
             <p class="error-copy" id="preset-error" role="alert" hidden></p>
             <div class="comment-actions">
               <button type="button" class="quiet" id="preset-remove" hidden>删除预设</button>

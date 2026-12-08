@@ -11,7 +11,10 @@ function createCompressionPresets() {
   const remove = $("preset-remove");
   const copy = $("preset-copy");
   const key = name => name.normalize("NFC").toLowerCase();
+  const builtIn = Symbol("source delivery");
+  const deliveryOptions = { format: "zip", level: 5, volume_mib: null, encrypt_names: false, source_delivery: true };
   let active = "";
+  let sourceDelivery = false;
   let copying = false;
   let data = load();
 
@@ -22,6 +25,7 @@ function createCompressionPresets() {
   function validOptions(options) {
     return options && formats.includes(options.format) && [1, 5, 9].includes(options.level) &&
       typeof options.encrypt_names === "boolean" &&
+      (options.source_delivery === undefined || typeof options.source_delivery === "boolean") &&
       (options.volume_mib === null || (
         ["zip", "seven_zip"].includes(options.format) && Number.isInteger(options.volume_mib) &&
         options.volume_mib >= 1 && options.volume_mib <= 32768
@@ -37,7 +41,7 @@ function createCompressionPresets() {
       for (const row of raw.profiles) {
         if (!validName(row?.name) || !validOptions(row.options) || seen.has(key(row.name))) continue;
         const { format, level, volume_mib, encrypt_names } = row.options;
-        profiles.push({ name: row.name, options: { format, level, volume_mib, encrypt_names } });
+        profiles.push({ name: row.name, options: { format, level, volume_mib, encrypt_names, source_delivery: row.options.source_delivery === true } });
         seen.add(key(row.name));
         if (profiles.length === limit) break;
       }
@@ -69,11 +73,11 @@ function createCompressionPresets() {
   }
 
   function render() {
-    names.replaceChildren(new Option("自定义", ""), ...data.profiles.map(row => {
+    names.replaceChildren(new Option("自定义", ""), new Option("源码交付（内置）", "delivery"), ...data.profiles.map(row => {
       const label = visibleText(row.name) + (row.name === data.defaultName ? "（默认）" : "");
-      return new Option(label, row.name);
+      return new Option(label, "user:" + row.name);
     }));
-    names.value = active;
+    names.value = active === builtIn ? "delivery" : active ? "user:" + active : "";
     refresh();
   }
 
@@ -88,8 +92,14 @@ function createCompressionPresets() {
     edit.textContent = changed ? "保存修改…" : "管理预设…";
   }
 
-  function apply(row) {
-    const { format, level, volume_mib, encrypt_names } = row.options;
+  function setSourceDelivery(enabled) {
+    sourceDelivery = enabled;
+    $("source-delivery-note").hidden = !enabled;
+  }
+
+  function apply(options) {
+    const { format, level, volume_mib, encrypt_names } = options;
+    setSourceDelivery(options.source_delivery === true);
     $("create-format").value = format;
     $("compression").value = String(level);
     $("volume-size").value = volume_mib ?? "";
@@ -98,9 +108,10 @@ function createCompressionPresets() {
   }
 
   names.addEventListener("change", () => {
-    active = names.value;
-    const row = current();
-    if (row) apply(row);
+    active = names.value === "delivery" ? builtIn : names.value.slice(5);
+    const options = active === builtIn ? deliveryOptions : current()?.options;
+    if (options) apply(options);
+    else setSourceDelivery(false);
     refresh();
   });
 
@@ -164,6 +175,7 @@ function createCompressionPresets() {
     const defaultName = data.defaultName === active ? "" : data.defaultName;
     if (!save({ profiles, defaultName })) return;
     active = "";
+    setSourceDelivery(false);
     render();
     showEditor(false, true);
   });
@@ -181,11 +193,13 @@ function createCompressionPresets() {
   });
 
   return {
+    get sourceDelivery() { return sourceDelivery; },
     reset() {
+      setSourceDelivery(false);
       showEditor(false);
       active = data.defaultName;
       const row = current();
-      if (row) apply(row);
+      if (row) apply(row.options);
       render();
     },
     hasDraft() {

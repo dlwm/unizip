@@ -59,6 +59,36 @@ def assert_source_mark(path):
         assert b"ZoneId=3" in Path(str(path) + ":Zone.Identifier").read_bytes()
 
 
+def test_source_delivery(base):
+    project = base / "demo-project"
+    keep = ["src/main.rs", ".gitignore", "docs/target", "node_modules_notes/readme"]
+    omit = [".git/objects/pack/blob", "app/node_modules/pkg/index.js", "target/debug/demo"]
+    for name in keep + omit:
+        path = project / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(name, encoding="utf-8")
+    request = {"mode": "create", "sources": [str(project)], "parent": str(base),
+               "format": "zip", "level": 5}
+
+    def members(result):
+        with ZipFile(result["path"]) as archive:
+            assert archive.testzip() is None
+            return {item.filename for item in archive.infolist() if not item.is_dir()}
+
+    assert members(invoke(dict(request, name="delivery.zip", source_delivery=True))) == {
+        "demo-project/" + name for name in keep
+    }
+    assert members(invoke(dict(request, name="full.zip"))) == {
+        "demo-project/" + name for name in keep + omit
+    }
+    assert members(invoke(dict(request, name="explicit.zip", source_delivery=True,
+                               sources=[str(project / "target")]))) == {"target/debug/demo"}
+    if os.name != "nt":
+        (project / "target" / "link").symlink_to(project / "src")
+        assert invoke(dict(request, name="pruned.zip", source_delivery=True))["files"] == len(keep)
+        invoke(dict(request, name="unsafe-full.zip"), error="unsafe_path")
+
+
 def test_source_snapshot(base):
     original = base / "snapshot.zip"
     replacement = base / "replacement.zip"
@@ -1239,6 +1269,7 @@ def main():
 
         if sys.platform == "darwin":
             test_finder_extract_here(folder / "finder")
+        test_source_delivery(base)
         test_source_snapshot(base)
         test_save_entry(base)
         test_batch_conversion(base, item)
