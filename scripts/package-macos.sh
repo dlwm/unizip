@@ -8,7 +8,9 @@ for library in libarchive.dylib unizip7.dylib; do
     exit 1
   fi
 done
+echo "::xbuild-progress:: 编译桌面程序"
 cargo build --locked --release --features custom-protocol "$@"
+echo "::xbuild-progress:: 组装 App"
 binary="${CARGO_TARGET_DIR:-target}/release/unizip"
 [[ -x "$binary" ]]
 destination="${UNIZIP_DIST_DIR:-$PWD/dist}"
@@ -45,6 +47,7 @@ with open(sys.argv[1], "wb") as output:
 print(cfg["version"])
 PY
 )"
+echo "::xbuild-progress:: 签名并核验 App"
 for library in "$bundle/Contents/Resources/"*.dylib; do
   codesign --force --sign - "$library"
 done
@@ -53,7 +56,9 @@ codesign --verify --deep --strict "$bundle"
 
 ln -s /Applications "$image_root/Applications"
 dmg="UniZip-${version}-macOS-$(uname -m).dmg"
+echo "::xbuild-progress:: 制作 DMG"
 hdiutil create -quiet -volname UniZip -fs HFS+ -format UDZO -srcfolder "$image_root" "$build/$dmg"
+echo "::xbuild-progress:: 校验磁盘镜像"
 hdiutil verify "$build/$dmg"
 python3 scripts/verify-package-engines.py "macos-$(uname -m)" "$build/$dmg" "$bundle/Contents/Resources"
 
