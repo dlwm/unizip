@@ -143,6 +143,12 @@ async fn choose(
                 .set_title("选择文件夹")
                 .blocking_pick_folders()
                 .unwrap_or_default(),
+            #[cfg(windows)]
+            "drag_staging" => dialog
+                .set_title("选择拖出暂存文件夹")
+                .blocking_pick_folder()
+                .into_iter()
+                .collect(),
             "destination" => dialog
                 .set_title("选择输出位置")
                 .blocking_pick_folder()
@@ -171,6 +177,13 @@ async fn choose(
             .map(|path| path.into_path().map_err(|e| issue("io", e.to_string())))
             .collect::<Response<Vec<_>>>()?;
         match kind.as_str() {
+            #[cfg(windows)]
+            "drag_staging" => {
+                if let Some(path) = paths.first() {
+                    explorer_drag::validate_directory(path)?;
+                }
+                Ok(paths)
+            }
             "archive_batch" => Ok(batch_inputs(paths)),
             "archive_folder" => match paths.first() {
                 Some(folder) => {

@@ -187,6 +187,16 @@
               默认输出方式
               <select id="default-extract-placement"></select>
             </label>
+            <div id="drag-staging-settings" hidden>
+              <div class="settings-field">
+                <span id="drag-staging-label">拖出暂存位置</span>
+                <output id="drag-staging-path" aria-labelledby="drag-staging-label">系统临时文件夹</output>
+                <button type="button" class="button secondary" id="drag-staging-choose">更改…</button>
+                <button type="button" class="quiet" id="drag-staging-reset" hidden>恢复默认</button>
+              </div>
+              <p class="selection-note">从包内拖出时使用。可选择其他盘上的个人 NTFS 文件夹。</p>
+              <p class="error-copy" id="drag-staging-error" role="alert" hidden></p>
+            </div>
             <div class="settings-field">
               <button type="button" class="button secondary" id="clear-destinations" disabled>清空最近保存位置</button>
             </div>

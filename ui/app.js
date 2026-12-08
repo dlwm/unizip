@@ -745,6 +745,46 @@ function openEntryActions(row, targets, anchor, point) {
 
 // Hand the gesture to the OS while the pointer is still down.
 let explorerDragging = false;
+let dragStagingParent = null;
+if (navigator.platform.startsWith("Win") && !quickCreateWindow) {
+  const key = "unizip-drag-staging-parent";
+  const choose = $("drag-staging-choose");
+  const reset = $("drag-staging-reset");
+  const error = $("drag-staging-error");
+  function renderLocation() {
+    const path = $("drag-staging-path");
+    path.textContent = dragStagingParent ? visibleText(dragStagingParent) : "系统临时文件夹";
+    path.title = path.textContent;
+    reset.hidden = !dragStagingParent;
+  }
+  function saveLocation(path) {
+    try {
+      if (path) localStorage.setItem(key, path);
+      else localStorage.removeItem(key);
+      dragStagingParent = path;
+      error.hidden = true;
+      renderLocation();
+    } catch {
+      error.textContent = "无法保存暂存设置，请检查应用的本地存储。";
+      error.hidden = false;
+    }
+  }
+  try { dragStagingParent = localStorage.getItem(key) || null; } catch { /* use system temp */ }
+  renderLocation();
+  $("drag-staging-settings").hidden = false;
+  choose.addEventListener("click", async () => {
+    error.hidden = true;
+    choose.disabled = reset.disabled = true;
+    try {
+      const [path] = await pick("drag_staging", dragStagingParent);
+      if (path) saveLocation(path);
+    } catch (problem) {
+      error.textContent = message(problem);
+      error.hidden = false;
+    } finally { choose.disabled = reset.disabled = false; }
+  });
+  reset.addEventListener("click", () => saveLocation(null));
+}
 function enableArchiveDrag(node, row, targets) {
   let start = null;
   let dragged = false;
@@ -774,9 +814,18 @@ function enableArchiveDrag(node, row, targets) {
       return true;
     });
     explorerDragging = navigator.platform.startsWith("Win");
-    native("begin_archive_drag", { items: { source: state.path, encoding: state.archiveEncoding,
-      embedded: state.listing.embedded_target, identity: state.listing.input_identity, selection, roots } })
-      .catch(error => { if (error.code !== "cancelled") status(message(error), true); })
+    const listing = state.listing;
+    const items = { source: state.path, encoding: state.archiveEncoding, embedded: listing.embedded_target,
+      identity: listing.input_identity, selection, roots };
+    native("begin_archive_drag", explorerDragging ? { items, stagingParent: dragStagingParent } : { items })
+      .catch(error => {
+        if (error.code === "cancelled") return;
+        if (explorerDragging && error.code === "disk_space" && state.listing === listing &&
+            !state.opening && !state.work && !state.picking && !modalOpen()) {
+          showOperation("extract", null, "popover", selection);
+          dialogError(message(error));
+        } else status(message(error), true);
+      })
       .finally(() => { explorerDragging = false; });
   });
   node.addEventListener("click", event => {

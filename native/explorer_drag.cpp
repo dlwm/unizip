@@ -7,6 +7,7 @@
 #endif
 #include <windows.h>
 #include <shlobj.h>
+#include <sddl.h>
 #include <stdint.h>
 #ifdef __clang__
 #pragma clang diagnostic pop
@@ -14,6 +15,27 @@
 
 extern "C" const wchar_t *unizip_explorer_paths(void *session, size_t *length);
 extern "C" void unizip_explorer_release(void *session);
+
+// Install the private ACL at creation, before any archive data can be written.
+extern "C" DWORD unizip_create_drag_directory(HANDLE parent, const wchar_t *path)
+{
+    DWORD flags = 0;
+    if (!GetVolumeInformationByHandleW(parent, nullptr, 0, nullptr, nullptr, &flags, nullptr, 0))
+        return GetLastError();
+    const DWORD required = FILE_PERSISTENT_ACLS | FILE_NAMED_STREAMS;
+    if ((flags & required) != required)
+        return ERROR_NOT_SUPPORTED;
+
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            L"D:P(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)", SDDL_REVISION_1, &descriptor, nullptr))
+        return GetLastError();
+
+    SECURITY_ATTRIBUTES attributes{sizeof(attributes), descriptor, FALSE};
+    DWORD result = CreateDirectoryW(path, &attributes) ? ERROR_SUCCESS : GetLastError();
+    LocalFree(descriptor);
+    return result;
+}
 
 namespace
 {

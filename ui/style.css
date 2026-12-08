@@ -649,6 +649,7 @@ summary { color: var(--accent); cursor: pointer; }
 .integration-steps li + li { margin-top: 5px; }
 #integration-state { color: var(--ink); }
 .settings-field { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 14px; padding: 7px 0; border-top: 1px solid var(--line); }
+#drag-staging-path { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .settings-field select { min-height: var(--control-height); padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--field); color: var(--ink); }
 #quick-extract { width: min(440px, calc(100vw - 24px)); }
 .quick-extract-name { margin: 0; font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }

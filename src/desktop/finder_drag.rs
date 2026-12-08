@@ -51,7 +51,7 @@ impl Session {
                     .prefix(".unizip-drag-")
                     .tempdir_in(parent)
                     .map_err(Problem::from)?;
-                self.items.extract(&self.window, &stage)?;
+                self.items.extract(&self.window, stage.path())?;
                 Ok(stage)
             })
             .as_ref();

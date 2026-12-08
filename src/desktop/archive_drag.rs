@@ -10,7 +10,6 @@ use std::{
     path::{Path, PathBuf},
 };
 use tauri::{Manager, WebviewWindow};
-use tempfile::TempDir;
 
 #[derive(Deserialize)]
 pub(super) struct DragSelection {
@@ -23,6 +22,15 @@ pub(super) struct DragSelection {
 }
 
 impl DragSelection {
+    #[cfg(windows)]
+    pub(super) fn known_file_bytes(&self) -> u64 {
+        self.selection
+            .iter()
+            .filter(|entry| entry.kind == Kind::File)
+            .filter_map(|entry| entry.size)
+            .fold(0, u64::saturating_add)
+    }
+
     pub(super) fn root_kinds(&self, window: &WebviewWindow) -> Response<Vec<bool>> {
         if window.label() != "main"
             || self.selection.is_empty()
@@ -59,13 +67,13 @@ impl DragSelection {
         Ok(kinds)
     }
 
-    pub(super) fn extract(&self, window: &WebviewWindow, stage: &TempDir) -> Response<()> {
+    pub(super) fn extract(&self, window: &WebviewWindow, stage: &Path) -> Response<()> {
         let request = Request::Extract {
             source: self.source.clone(),
             encoding: self.encoding,
             embedded: self.embedded.clone(),
             selection: Some(self.selection.clone()),
-            parent: stage.path().to_owned(),
+            parent: stage.to_owned(),
             name: "items".into(),
             layout: Default::default(),
             placement: Default::default(),

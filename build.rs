@@ -16,6 +16,7 @@ fn main() {
             println!("cargo:rustc-link-lib=ole32");
             println!("cargo:rustc-link-lib=shell32");
             println!("cargo:rustc-link-lib=uuid");
+            println!("cargo:rustc-link-lib=advapi32");
         }
         tauri_build::build();
     }

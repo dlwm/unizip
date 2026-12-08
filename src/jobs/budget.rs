@@ -44,6 +44,27 @@ pub(super) fn check_disk(path: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(any(windows, test))]
+pub(crate) fn check_drag_space(path: &Path, known_bytes: u64) -> Result<()> {
+    drag_space(available_bytes(path)?, known_bytes)
+}
+
+#[cfg(any(windows, test))]
+fn drag_space(available: u64, known_bytes: u64) -> Result<()> {
+    if available < DISK_RESERVE || available - DISK_RESERVE < known_bytes {
+        let mib = 1024 * 1024;
+        return Err(Problem::new(
+            "disk_space",
+            format!(
+                "拖出暂存位置可用 {} MiB，所选文件至少需要 {} MiB，另需预留 256 MiB。可使用「解压到…」，或在设置中更换暂存文件夹。",
+                available / mib,
+                known_bytes.div_ceil(mib)
+            ),
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(unix)]
 fn available_bytes(path: &Path) -> io::Result<u64> {
     use std::{ffi::CString, mem::MaybeUninit, os::unix::ffi::OsStrExt};
@@ -181,5 +202,21 @@ impl Seek for Output {
     fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
         self.position = self.file.seek(position)?;
         Ok(self.position)
+    }
+}
+
+#[cfg(test)]
+mod drag_tests {
+    use super::*;
+
+    #[test]
+    fn drag_keeps_the_reserve_and_checks_known_sizes_without_overflow() {
+        assert!(drag_space(DISK_RESERVE + 10, 10).is_ok());
+        assert!(drag_space(DISK_RESERVE + 9, 10).is_err());
+        assert!(drag_space(DISK_RESERVE - 1, 0).is_err());
+        assert!(drag_space(u64::MAX, u64::MAX).is_err());
+        assert!(
+            check_drag_space(std::path::Path::new("not-an-existing-directory/child"), 0).is_err()
+        );
     }
 }

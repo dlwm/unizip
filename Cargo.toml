@@ -5,7 +5,7 @@ edition = "2024"
 
 [features]
 default = ["desktop"]
-desktop = ["dep:tauri", "dep:tauri-plugin-dialog", "dep:tauri-plugin-single-instance", "dep:keyring", "dep:uuid", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation"]
+desktop = ["dep:dunce", "dep:tauri", "dep:tauri-plugin-dialog", "dep:tauri-plugin-single-instance", "dep:keyring", "dep:uuid", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation"]
 custom-protocol = ["desktop", "tauri/custom-protocol"]
 
 [dependencies]
@@ -30,6 +30,7 @@ objc2-app-kit = { version = "0.3.2", optional = true, default-features = false, 
 objc2-foundation = { version = "0.3.2", optional = true, default-features = false, features = ["NSDate", "NSGeometry", "NSRunLoop", "NSString"] }
 
 [target.'cfg(windows)'.dependencies]
+dunce = { version = "1", optional = true }
 windows = { version = "0.62.2", features = ["Win32_Storage_Packaging_Appx", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 keyring = { version = "3.6.3", features = ["windows-native"], optional = true }
 winreg = "0.56"
