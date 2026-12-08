@@ -1174,6 +1174,35 @@ def test_conversion(base, item):
     assert not list(folder.glob(".unizip-*"))
 
 
+def test_password_retry_with_legacy_name(folder, base):
+    source = folder / "file.txt"
+    source.write_bytes(CONTENTS)
+    secret = "demo-password"
+    archive = base / "legacy-encrypted.zip"
+    cli("create", "zip", base, archive.name, source, password=secret)
+    expected = "資料.txt"
+    raw_name = expected.encode("cp932")
+    with ZipFile(archive) as actual:
+        entry = actual.getinfo(source.name)
+        local, central = entry.header_offset, actual.start_dir
+    # Install a legacy name of the same length in both ZIP headers.
+    data = bytearray(archive.read_bytes())
+    for offset, flags in [(local + 30, local + 6), (central + 46, central + 8)]:
+        assert data[offset:offset + len(raw_name)] == source.name.encode()
+        data[offset:offset + len(raw_name)] = raw_name
+        data[flags + 1] &= 0xf7
+    archive.write_bytes(data)
+    request = {"source": str(archive), "encoding": "cp932"}
+    listing = invoke(dict(request, mode="list"))["listing"]
+    entry, = listing["entries"]
+    assert entry["encrypted"] and entry["path"] == expected, entry
+    extract = dict(request, mode="extract", selection=[entry], parent=str(base), name="legacy-result")
+    invoke(extract, ["wrong"], error="password")
+    assert not (base / "legacy-result").exists()
+    result = invoke(extract, [secret])
+    assert (Path(result["path"]) / expected).read_bytes() == CONTENTS
+
+
 def test_created_volumes(folder, base):
     payload = folder / "分卷测试.bin"
     data = random.Random(42).randbytes(2 * 1024 * 1024 + 8_192)
@@ -1209,6 +1238,27 @@ def test_created_volumes(folder, base):
         assert (Path(target) / payload.name).read_bytes() == data
         cli("create-split", format, base, name, 1, payload, error="exists")
         assert sorted(parent.iterdir()) == parts
+        # Raw numbered streams are also distributed without the original format suffix.
+        raw = [parent / f"backup.{i:03}" for i in (1, 2, 3)]
+        for part, renamed in zip(parts, raw):
+            shutil.copyfile(part, renamed)
+        for group in (parts, raw):
+            result = cli("batch-test", group[2], group[0], group[1], password=password)["items"]
+            assert len(result) == 1 and result[0]["result"]["bytes"] == len(data), result
+            assert cli("test", group[2], password=password)["bytes"] == len(data)
+        for renamed in raw:
+            renamed.unlink()
+        parked = parts[1].with_suffix(".away")
+        parts[1].rename(parked)
+        for path in (parts[0], parts[2]):
+            error = cli("test", path, password=password, error="archive")
+            assert parts[1].name in error["message"], error
+        parts[0].rename(parts[0].with_suffix(".away-first"))
+        error = cli("test", parts[2], password=password, error="archive")
+        assert parts[0].name in error["message"], error
+        parts[0].with_suffix(".away-first").rename(parts[0])
+        parked.rename(parts[1])
+        assert cli("test", parts[2], password=password)["bytes"] == len(data)
         with ZipFile(parts[1], "w") as independent:
             independent.writestr("独立归档.txt", b"independent archive")
         listing = cli("list", parts[1])["listing"]
@@ -1233,6 +1283,35 @@ def test_created_volumes(folder, base):
     second.write_bytes(archive.getvalue()[boundary:])
     assert cli("list", second)["listing"]["first_volume"] == str(first)
     assert cli("test", second)["files"] == 2
+
+
+def test_disk_zip(base):
+    zip_tool = shutil.which("zip")
+    if not zip_tool:
+        return
+    work = base / "zip-disks"
+    work.mkdir()
+    data = random.Random(251).randbytes(150_000)
+    (work / "payload.bin").write_bytes(data)
+    subprocess.run([zip_tool, "-q", "-0", "-s", "64k", "disk.zip", "payload.bin"], cwd=work, check=True)
+    first, middle, last = [work / name for name in ("disk.z01", "disk.z02", "disk.zip")]
+    last = last.rename(work / "disk.ZIP")
+    for source in (first, middle, last):
+        assert cli("test", source)["bytes"] == len(data)
+    items = cli("batch-extract", work, middle, first, last)["items"]
+    assert len(items) == 1 and items[0]["result"]["status"] == "completed", items
+    assert (work / "disk/payload.bin").read_bytes() == data
+    parked = middle.rename(work / "parked")
+    error = cli("extract", first, work, "incomplete", error="archive")
+    assert middle.name in error["message"] and not (work / "incomplete").exists()
+    parked.rename(middle)
+    last.rename(work / "without-directory")
+    assert last.name.lower() in cli("test", first, error="archive")["message"].lower()
+    (work / "without-directory").rename(last)
+    # A complete ordinary ZIP renamed .z02 must still open independently.
+    with ZipFile(middle, "w") as archive:
+        archive.writestr("separate.txt", b"separate")
+    assert cli("test", middle)["bytes"] == 8
 
 
 def test_finder_extract_here(folder):
@@ -1311,7 +1390,9 @@ def main():
         test_zip_folder_edits(folder / "zip-folder-edits")
         test_zip_comment_workflows(base, item)
         test_encrypted_creation(folder, base)
+        test_password_retry_with_legacy_name(folder, base)
         test_created_volumes(folder, base)
+        test_disk_zip(base)
         test_content_detection(base)
         test_embedded_creation(base)
         test_embedded_choices(base)
@@ -1437,12 +1518,41 @@ def main():
                 archive = uu_fixture(f"test_read_format_rar{version}_encrypted_filenames.rar", base)
                 cli("list", archive, error="password")
                 assert cli("test", archive, password="password")["files"] == 4
+                automatic = cli("list", archive, password="password")["listing"]["entries"]
+                cli("list", archive, "cp932", password="wrong", error="password")
+                assert cli("list", archive, "cp932", password="password")["listing"]["entries"] == automatic
+                assert cli("extract", archive, base, f"rar{version}-retry", "cp932", password="password")["files"] == 4
                 disguised = archive.with_name(f"rar{version}.zip")
                 shutil.copyfile(archive, disguised)
                 assert cli("test", disguised, password="password")["files"] == 4
+            rar_dir = base / "rar-selection"
+            rar_dir.mkdir()
+            parts = []
+            for number in (1, 2, 3):
+                archive = uu_fixture(f"test_rar_multivolume_single_file.part{number}.rar", rar_dir)
+                parts.append(archive.rename(rar_dir / f"BAW2.part{number}.rar"))
+            assert cli("test", parts[0])["bytes"] == 20111
+            assert Path(cli("list", parts[2])["listing"]["first_volume"]) == parts[0]
+            if sys.platform == "darwin":
+                # The same entry point as Explorer. macOS can run it without a progress panel.
+                subprocess.run([BINARY, "--extract-here", parts[2], parts[0], parts[1]],
+                               check=True, timeout=30)
+                outputs = [p for p in rar_dir.iterdir() if p.is_dir()]
+                assert outputs == [rar_dir / "BAW2.part1"], outputs
+                data = (outputs[0] / "LibarchiveAddingTest.html").read_bytes()
+                assert len(data) == 20111 and data.endswith(b"</HTML>")
             for volume in range(1, 9):
                 uu_fixture(f"test_read_format_rar5_multiarchive.part{volume:02}.rar", base)
             split = base / "test_read_format_rar5_multiarchive.part01.rar"
+            assert cli("test", split)["files"] == 2
+            last = split.with_name(split.name.replace("part01", "part08"))
+            assert Path(cli("list", last)["listing"]["first_volume"]) == split
+            assert cli("test", last)["files"] == 2
+            missing = split.with_name(split.name.replace("part01", "part04"))
+            parked = missing.with_suffix(".away")
+            missing.rename(parked)
+            assert missing.name in cli("test", split, error="archive")["message"]
+            parked.rename(missing)
             assert cli("test", split)["files"] == 2
 
         assert not list(base.glob(".unizip-*"))

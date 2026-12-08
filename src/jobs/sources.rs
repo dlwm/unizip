@@ -31,6 +31,13 @@ impl ArchiveIdentity {
         Ok(Self { source, files })
     }
 
+    pub(super) fn missing_numbered_member(&self) -> Option<String> {
+        crate::volumes::missing_numbered_member(
+            &self.source,
+            self.files.iter().map(|(path, _)| path.as_path()),
+        )
+    }
+
     pub(super) fn verify(&self) -> Result<()> {
         for (path, expected) in &self.files {
             let actual = paths::open_regular(path)

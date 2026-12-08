@@ -179,6 +179,7 @@ struct VolumeState {
 #[derive(Clone, Copy)]
 enum VolumeFamily {
     Split,
+    ZipDisks(u32),
     Rar,
     None,
 }
@@ -194,6 +195,10 @@ fn allowed_volume(source: &str, requested: &str, family: VolumeFamily) -> bool {
         return false;
     };
     match family {
+        VolumeFamily::ZipDisks(count) => {
+            prefix.eq_ignore_ascii_case(stem)
+                && crate::volumes::zip_disk_index(suffix).is_some_and(|index| index < count)
+        }
         VolumeFamily::Split => {
             prefix.eq_ignore_ascii_case(stem)
                 && suffix.len() >= 3
@@ -412,6 +417,10 @@ impl Spec {
                 (&[(0xcc, "RAR5")], VolumeFamily::Rar)
             } else if header.starts_with(b"Rar!\x1a\x07\x00") || header.starts_with(b"RE~^") {
                 (&[(0x03, "RAR")], VolumeFamily::Rar)
+            } else if source.extension().is_some_and(|ext| ext == "001")
+                && crate::zip_scan::starts_zip(header)
+            {
+                (&[(0x01, "ZIP")], VolumeFamily::Split)
             } else {
                 let candidates: &'static [(u8, &'static str)] = match header {
                     h if h.starts_with(b"7z\xbc\xaf\x27\x1c") => &[(0x07, "7z")],
@@ -449,13 +458,13 @@ impl Spec {
         }
     }
 
-    pub fn named_zip_volume(source: &Path) -> Option<Self> {
-        let name = Self::name(source);
-        if name.ends_with(".zip.001") || name.ends_with(".zipx.001") {
-            Some(Self::new(&[(0x01, "ZIP")], VolumeFamily::None, &name))
-        } else {
-            None
-        }
+    pub fn split_zip(source: &Path) -> Option<Self> {
+        let disks = crate::volumes::zip_disk_count(source)?;
+        Some(Self {
+            candidates: &[(0x01, "ZIP")],
+            family: VolumeFamily::ZipDisks(disks),
+            split: false,
+        })
     }
 
     pub fn self_extracting() -> Self {
@@ -475,7 +484,8 @@ impl Spec {
         let mut file = open_regular(source)?;
         let mut signature = [0; 8];
         let count = file.read(&mut signature)?;
-        Ok(Self::by_content(source, &signature[..count], use_rar)
+        Ok(Self::split_zip(source)
+            .or_else(|| Self::by_content(source, &signature[..count], use_rar))
             .or_else(|| Self::by_name(source, use_rar)))
     }
 
@@ -553,6 +563,10 @@ pub fn input_paths(source: &Path) -> Result<Vec<PathBuf>> {
         && let Some(directory) = canonical.parent()
         && let Some(source_name) = canonical.file_name().and_then(|p| p.to_str())
     {
+        if matches!(spec.family, VolumeFamily::ZipDisks(count) if count > crate::model::MAX_VOLUMES as u32)
+        {
+            return Err(Problem::new("limit", "分卷超过 128 个。"));
+        }
         for item in fs::read_dir(directory)? {
             let item = item?;
             if item.file_type()?.is_file()
@@ -565,6 +579,25 @@ pub fn input_paths(source: &Path) -> Result<Vec<PathBuf>> {
                     return Err(Problem::new("limit", "分卷超过 128 个。"));
                 }
                 result.push(fs::canonicalize(item.path())?);
+            }
+        }
+        if let VolumeFamily::ZipDisks(count) = spec.family {
+            for index in 1..count {
+                if !result.iter().any(|path| {
+                    path.extension()
+                        .and_then(|ext| ext.to_str())
+                        .and_then(crate::volumes::zip_disk_index)
+                        == Some(index)
+                }) {
+                    let missing = source.with_extension(format!("z{index:02}"));
+                    return Err(Problem::new(
+                        "archive",
+                        format!(
+                            "分卷不完整，同目录缺少「{}」。",
+                            missing.file_name().unwrap_or_default().to_string_lossy()
+                        ),
+                    ));
+                }
             }
         }
     }

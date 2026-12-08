@@ -455,7 +455,8 @@ async function openArchive(path, encoding = "auto", password = null, credentials
     status(cancelled ? message(error) : "打开「" + visibleText(basename(nested?.member ?? path)) + "」失败 · " + message(error), !cancelled);
     if (error?.code === "password") {
       showOperation("unlock", { path, encoding, embedded, nested });
-      dialogError(message(error));
+      if (password || credentials.length) dialogError(message(error));
+      else status("等待输入归档密码");
     } else if (nested) {
       try { await native("close_nested", { path: nested.path, restore: true }); }
       catch (problem) { status(message(problem), true); }
@@ -1239,8 +1240,9 @@ function showOperation(mode, source = null, initialAction = "add", scope = state
   $("extract-conflict").checked = false;
   syncExtractionPlacement("extract");
   syncExtractionLayout("extract");
-  $("selection-note").hidden = compact || chooseScope || (!extract && mode !== "preview" && mode !== "open_nested" && !saveEntry);
-  $("selection-note").textContent = mode === "preview" || mode === "open_nested" || saveEntry ? visibleText(source.path)
+  $("selection-note").hidden = mode !== "unlock" && (compact || chooseScope || (!extract && mode !== "preview" && mode !== "open_nested" && !saveEntry));
+  $("selection-note").textContent = mode === "unlock" ? visibleText(source.nested?.member ?? basename(source.path))
+    : mode === "preview" || mode === "open_nested" || saveEntry ? visibleText(source.path)
     : selection.length ? `解压所选 ${selection.length} 项` : "解压全部可写入的条目";
   let base = state.path ? extractionName(state.path) : "";
   const candidate = state.embeddedChoices?.findIndex(choice => choice.target.footer === state.operation.embedded?.footer);
@@ -1256,7 +1258,7 @@ function showOperation(mode, source = null, initialAction = "add", scope = state
   $("operation-password-summary").hidden = !extract;
   $("operation-password-details").open = !extract;
   $("password-label").hidden = false;
-  $("password-caption").textContent = mode === "open_nested" ? "外层归档密码" : convert ? "原包密码（可选）" : "密码（可选）";
+  $("password-caption").textContent = mode === "unlock" ? "归档密码" : mode === "open_nested" ? "外层归档密码" : convert ? "原包密码（可选）" : "密码（可选）";
   $("encrypt-names").checked = true;
   $("encrypt-names-option").hidden = true;
   $("create-credential").replaceChildren(new Option("不选用", ""));

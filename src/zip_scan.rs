@@ -335,6 +335,45 @@ fn qword(bytes: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap())
 }
 
+// The entry point of a PKZIP split archive is the last disk, which owns the EOCD.
+pub(crate) fn split_zip_disks(file: &mut File) -> io::Result<Option<u32>> {
+    let length = file.metadata()?.len();
+    if length < 22 {
+        return Ok(None);
+    }
+    let mut fixed = [0u8; 22];
+    read_at(file, length - 22, &mut fixed)?;
+    if fixed.starts_with(END) && word(&fixed, 20) == 0 && word(&fixed, 4) != u16::MAX {
+        let disk = word(&fixed, 4);
+        return Ok((disk > 0 && word(&fixed, 6) <= disk).then_some(u32::from(disk) + 1));
+    }
+    let n = length.min(22 + u64::from(u16::MAX) + 20);
+    let mut tail = vec![0; n as usize];
+    read_at(file, length - n, &mut tail)?;
+    for index in FinderRev::new(END).rfind_iter(&tail) {
+        let footer = &tail[index..];
+        if footer.len() < 22 || 22 + usize::from(word(footer, 20)) != footer.len() {
+            continue;
+        }
+        let disk = word(footer, 4);
+        if disk == u16::MAX {
+            if let Some(locator) = index.checked_sub(20).map(|i| &tail[i..index])
+                && locator.starts_with(LOCATOR)
+            {
+                let disks = dword(locator, 16);
+                if disks > 1 && dword(locator, 4) < disks {
+                    return Ok(Some(disks));
+                }
+            }
+        } else if disk > 0 && word(footer, 6) <= disk {
+            return Ok(Some(u32::from(disk) + 1));
+        } else {
+            return Ok(None);
+        }
+    }
+    Ok(None)
+}
+
 // For a raw numbered set, directory offsets are relative to the joined
 // stream. Check that this part ends at a footer for that stream.
 pub fn ends_numbered_set(file: &mut File, part_len: u64, preceding: u64) -> io::Result<bool> {

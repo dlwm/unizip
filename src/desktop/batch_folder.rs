@@ -40,9 +40,6 @@ fn archive_candidate(path: &Path) -> bool {
     if file.take(512).read_to_end(&mut header).is_err() {
         return has_archive_extension(path);
     }
-    if rar5_continuation(&header) {
-        return false;
-    }
     let signatures: &[&[u8]] = &[
         b"\x1f\x8b\x08",
         b"\x1f\x9d",
@@ -132,47 +129,6 @@ fn has_archive_extension(path: &Path) -> bool {
             }))
 }
 
-fn vint(input: &mut &[u8]) -> Option<u64> {
-    let mut number = 0;
-    for shift in (0..=63).step_by(7) {
-        let (&byte, remainder) = input.split_first()?;
-        *input = remainder;
-        if shift == 63 && byte > 1 {
-            return None;
-        }
-        number |= u64::from(byte & 0x7f) << shift;
-        if byte & 0x80 == 0 {
-            return Some(number);
-        }
-    }
-    None
-}
-
-// The unencrypted RAR5 main header identifies continuation volumes.
-fn rar5_continuation(header: &[u8]) -> bool {
-    fn volume_number(header: &[u8]) -> Option<u64> {
-        let mut header = header.strip_prefix(b"Rar!\x1a\x07\x01\x00")?.get(4..)?;
-        let size = usize::try_from(vint(&mut header)?).ok()?;
-        let mut header = header.get(..size)?;
-        if vint(&mut header)? != 1 {
-            return None;
-        }
-        let common_flags = vint(&mut header)?;
-        if common_flags & 1 != 0 {
-            let _ = vint(&mut header)?;
-        }
-        if common_flags & 2 != 0 {
-            let _ = vint(&mut header)?;
-        }
-        let archive_flags = vint(&mut header)?;
-        if archive_flags & 3 != 3 {
-            return None;
-        }
-        vint(&mut header)
-    }
-    volume_number(header).is_some_and(|number| number > 0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,6 +171,9 @@ mod tests {
             b"Rar!\x1a\x07\x01\x00\xba\xa2*\xd1\x0d\x01\x05\x08\x03\x01\x07\x01\x01\xef\xf6\x80\x80\x00",
         )
         .unwrap();
-        assert_eq!(candidates(folder.path()).unwrap(), [first]);
+        assert_eq!(
+            crate::volumes::batch_inputs(candidates(folder.path()).unwrap()),
+            [first]
+        );
     }
 }

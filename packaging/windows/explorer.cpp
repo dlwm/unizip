@@ -64,13 +64,37 @@ public:
 
 enum class Selection { Unsupported, Sources, Archives };
 
+// Numbered suffixes also belong to unrelated documents. Offer archive verbs for
+// known compound names or a plausible sibling; the worker verifies the actual format.
+static bool splitArchiveName(PCWSTR path, PCWSTR ext) {
+    if (!ext || *ext != L'.') return false;
+    const bool zipped = ext[1] == L'z' || ext[1] == L'Z';
+    const wchar_t* digits = ext + (zipped ? 2 : 1);
+    const size_t width = wcslen(digits);
+    if (zipped ? (width < 2 || width > 3 || (width == 3 && *digits == L'0')) : width != 3) return false;
+    unsigned index = 0;
+    for (auto p = digits; *p; ++p) {
+        if (*p < L'0' || *p > L'9') return false;
+        index = index * 10 + (*p - L'0');
+    }
+    if (!index || index > (zipped ? 127u : 128u)) return false;
+    std::wstring stem(path, ext);
+    if (!zipped) {
+        const auto format = PathFindExtensionW(stem.c_str());
+        if (!_wcsicmp(format, L".zip") || !_wcsicmp(format, L".zipx") || !_wcsicmp(format, L".7z")) return true;
+    }
+    stem += zipped ? L".zip" : (index == 1 ? L".002" : L".001");
+    auto attributes = GetFileAttributesW(stem.c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY);
+}
+
 static Selection selectionKind(IShellItemArray* items) {
     static const PCWSTR extensions[] = {
 #include "archive_extensions.inc"
     };
     DWORD count = 0;
     if (!items || FAILED(items->GetCount(&count)) || !count) return Selection::Unsupported;
-    bool archives = count <= 64; // The open/extract entry points accept batches of up to 64.
+    bool archives = count <= 64 * 128; // Apply the archive limit after grouping volumes.
     for (DWORD i = 0; i < count; ++i) {
         IShellItem* item = nullptr;
         if (FAILED(items->GetItemAt(i, &item))) return Selection::Unsupported;
@@ -85,7 +109,7 @@ static Selection selectionKind(IShellItemArray* items) {
         for (auto candidate : extensions) {
             if (!_wcsicmp(ext, candidate)) { matched = true; break; }
         }
-        if (!matched) { archives = false; continue; }
+        if (!matched && !splitArchiveName(path, ext)) { archives = false; continue; }
         DWORD attributes = GetFileAttributesW(path);
         if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY)) archives = false;
     }

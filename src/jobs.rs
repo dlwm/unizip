@@ -475,19 +475,46 @@ fn reading(
 ) -> Result<Outcome> {
     model::validate_passwords(passwords)?;
     let mut file = paths::open_regular(source)?;
-    let mut header = [0; 8];
+    let mut header = [0; 14];
     let length = file.read(&mut header)?;
     let header = &header[..length];
     let starts_zip = zip_scan::starts_zip(header);
-    let use_rar = matches!(encoding, Encoding::Auto);
     if embedded.is_none()
-        && let Some(spec) = seven::Spec::by_content(source, header, use_rar).or_else(|| {
-            if starts_zip {
-                seven::Spec::named_zip_volume(source)
-            } else {
-                None
-            }
-        })
+        && starts_zip
+        && source
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .and_then(volumes::zip_disk_index)
+            .is_some()
+    {
+        // A streaming reader can extract early files from a lone .z01. Require the
+        // directory-bearing ZIP unless this part has its own complete directory.
+        let len = file.metadata()?.len();
+        if !zip_scan::ends_numbered_set(&mut file, len, 0)? {
+            return Err(Problem::new(
+                "archive",
+                format!(
+                    "请补齐同目录的「{}」及其分卷后重试。",
+                    source
+                        .with_extension("zip")
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                ),
+            ));
+        }
+        file.rewind()?;
+    }
+    // RAR5 names are UTF-8. RAR4 encrypted headers require the bundled decoder
+    // even when a legacy filename encoding was selected for browsing.
+    let use_rar = matches!(encoding, Encoding::Auto)
+        || header.starts_with(b"Rar!\x1a\x07\x01\x00")
+        || (header.starts_with(b"Rar!\x1a\x07\x00")
+            && header.get(9) == Some(&0x73)
+            && header.get(10).is_some_and(|flags| flags & 0x80 != 0));
+    if embedded.is_none()
+        && let Some(spec) = seven::Spec::split_zip(source)
+            .or_else(|| seven::Spec::by_content(source, header, use_rar))
         && let Some(engine) = seven::Engine::load()?
         && let Some(outcome) = read_seven(&engine, source, &spec, passwords, action, report, false)?
     {
@@ -1882,7 +1909,7 @@ fn run_inner(
         return Err(cancelled().into());
     }
     model::validate_passwords(&passwords)?;
-    let first_volume = match &mut request {
+    let (first_volume, can_hint_missing_volume) = match &mut request {
         Request::List {
             source,
             embedded: None,
@@ -1917,9 +1944,9 @@ fn run_inner(
             if let Some(path) = &first {
                 *source = path.clone();
             }
-            first
+            (first, true)
         }
-        _ => None,
+        _ => (None, false),
     };
     let writes_archive = matches!(
         &request,
@@ -2279,7 +2306,21 @@ fn run_inner(
             batch_deadline: batch_limit.map(|(deadline, _)| deadline),
         },
         progress,
-    )?;
+    )
+    .map_err(|mut error| {
+        if can_hint_missing_volume
+            && error.code == "archive"
+            && let Some(name) = inputs
+                .as_ref()
+                .and_then(sources::ArchiveIdentity::missing_numbered_member)
+        {
+            error.message = format!(
+                "未找到同目录的「{name}」。如果这是分卷归档，请补齐文件后重试。{}",
+                error.message
+            );
+        }
+        error
+    })?;
     if let Some(inputs) = &inputs {
         inputs.verify()?;
     }
@@ -2775,7 +2816,7 @@ pub fn cli() {
             })
         }
         Some("batch-extract") if args.len() >= 3 => Ok(Request::BatchExtract {
-            sources: args[2..].iter().map(PathBuf::from).collect(),
+            sources: volumes::batch_inputs(args[2..].iter().map(PathBuf::from)),
             parent: (args[1] != "-").then(|| (&args[1]).into()),
             encoding: Encoding::Auto,
             keep_both: false,
@@ -2784,7 +2825,7 @@ pub fn cli() {
             merge_conflict: MergeConflict::Stop,
         }),
         Some("batch-test") if args.len() >= 2 => Ok(Request::BatchTest {
-            sources: args[1..].iter().map(PathBuf::from).collect(),
+            sources: volumes::batch_inputs(args[1..].iter().map(PathBuf::from)),
             encoding: Encoding::Auto,
         }),
         Some("create") if args.len() >= 5 => cli_create(&args, None),
