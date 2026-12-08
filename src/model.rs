@@ -68,6 +68,7 @@ pub enum MergeConflict {
     Stop,
     Skip,
     Overwrite,
+    KeepBoth,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
@@ -554,6 +555,8 @@ pub struct MergeResult {
     pub bytes: u64,
     pub skipped: usize,
     pub overwritten: usize,
+    #[serde(default)]
+    pub renamed: usize,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub source_mark_unavailable: bool,
     pub error: Option<WorkerError>,

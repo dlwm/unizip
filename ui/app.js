@@ -1051,7 +1051,12 @@ function syncExtractionPlacement(prefix) {
   }[placement] ?? "";
   hint.hidden = !hint.textContent;
   $(prefix + "-merge-option").hidden = !merge;
-  $(prefix + "-merge-note").hidden = !merge || $(prefix + "-merge-conflict").value !== "overwrite";
+  const policy = $(prefix + "-merge-conflict").value;
+  const note = $(prefix + "-merge-note");
+  note.textContent = policy === "keep_both"
+    ? "同名普通文件按「文件名 (2).扩展名」编号。链接和类型冲突会使本次合并停止。"
+    : "覆盖会替换已有普通文件。链接和类型冲突会使本次合并停止。";
+  note.hidden = !merge || !["overwrite", "keep_both"].includes(policy);
   if (prefix === "extract") {
     $("output-name-option").hidden = merge;
     $("extract-conflict-option").hidden = merge || $("extract-options-grid").hidden;
@@ -1068,8 +1073,9 @@ function describeMerge(result) {
   const label = result.error ? "合并中断" : "合并完成";
   const skipped = result.skipped ? " · 跳过 " + result.skipped.toLocaleString() + " 项" : "";
   const overwritten = result.overwritten ? " · 覆盖 " + result.overwritten.toLocaleString() + " 个" : "";
+  const renamed = result.renamed ? " · 自动改名 " + result.renamed.toLocaleString() + " 个" : "";
   const error = result.error ? " · " + message(result.error) : "";
-  return label + " · 写入 " + result.files.toLocaleString() + " 个文件" + overwritten + skipped + error + downloadMarkNote(result);
+  return label + " · 写入 " + result.files.toLocaleString() + " 个文件" + overwritten + renamed + skipped + error + downloadMarkNote(result);
 }
 
 function syncExtractionLayout(prefix) {

@@ -64,8 +64,8 @@ pub fn format_batch(operation: BatchOperation, items: &[BatchItem]) -> Result<St
             BatchResult::Merged { result } => {
                 let _ = writeln!(
                     report,
-                    "   已合并 {} 个文件（{} 字节），覆盖 {} 个，跳过 {} 项",
-                    result.files, result.bytes, result.overwritten, result.skipped
+                    "   已合并 {} 个文件（{} 字节），覆盖 {} 个，自动改名 {} 个，跳过 {} 项",
+                    result.files, result.bytes, result.overwritten, result.renamed, result.skipped
                 );
                 let _ = writeln!(report, "   输出：{}", text(&result.path.to_string_lossy()));
                 if result.source_mark_unavailable {

@@ -1,6 +1,6 @@
 mod directory;
 
-use super::{Cancellation, cancelled};
+use super::{Cancellation, cancelled, extract_layout::file_suffix};
 use crate::{
     model::{MergeConflict, MergeResult, Problem, Result},
     paths, seven, zip_scan,
@@ -75,6 +75,7 @@ impl Destination {
             bytes: counts.bytes,
             skipped: counts.skipped + blocked,
             overwritten: counts.overwritten,
+            renamed: counts.renamed,
             source_mark_unavailable: false,
             error,
         })
@@ -88,6 +89,7 @@ impl Destination {
         cancellation: &Cancellation,
         publish: bool,
     ) -> Result<()> {
+        let reserved = std::cell::OnceCell::new();
         for node in nodes {
             if cancellation.is_cancelled() {
                 return Err(cancelled());
@@ -100,7 +102,7 @@ impl Destination {
                 self.walk(&child, &node.children, counts, cancellation, publish)?;
                 continue;
             }
-            let overwrite = match existing {
+            let overwrite = match &existing {
                 None => false,
                 Some(_) if self.policy == MergeConflict::Skip => {
                     counts.skipped += node.entries;
@@ -109,13 +111,18 @@ impl Destination {
                 Some(Entry::File(identity))
                     if !node.directory && self.policy == MergeConflict::Overwrite =>
                 {
-                    if self.inputs.contains(&identity) {
+                    if self.inputs.contains(identity) {
                         return Err(Problem::new(
                             "collision",
                             "目标是源归档或其分卷，无法覆盖。",
                         ));
                     }
                     true
+                }
+                Some(Entry::File(_))
+                    if !node.directory && self.policy == MergeConflict::KeepBoth =>
+                {
+                    false
                 }
                 Some(Entry::File(_)) if !node.directory => {
                     return Err(Problem::new(
@@ -133,8 +140,37 @@ impl Destination {
                     ));
                 }
             };
-            if publish {
+            if self.policy == MergeConflict::KeepBoth && !node.directory {
+                let needs_copy = if existing.is_some() {
+                    true
+                } else if publish {
+                    match dest.publish(&node.source, &node.name, false) {
+                        Ok(()) => false,
+                        Err(_)
+                            if matches!(dest.entry(&node.name, false)?, Some(Entry::File(_))) =>
+                        {
+                            true
+                        }
+                        Err(err) => return Err(err.into()),
+                    }
+                } else {
+                    false
+                };
+                if needs_copy {
+                    // A numbered copy must not take a name already assigned to another entry in the archive.
+                    let names = reserved.get_or_init(|| {
+                        nodes
+                            .iter()
+                            .map(|item| paths::portable_key(&item.name.to_string_lossy()))
+                            .collect()
+                    });
+                    publish_numbered(dest, node, names, cancellation, publish)?;
+                    counts.renamed += 1;
+                }
+            } else if publish {
                 dest.publish(&node.source, &node.name, overwrite)?;
+            }
+            if publish {
                 counts.entries += node.entries;
                 counts.files += node.files;
                 counts.bytes += node.bytes;
@@ -143,6 +179,43 @@ impl Destination {
         }
         Ok(())
     }
+}
+
+fn publish_numbered(
+    dest: &Directory,
+    node: &Node,
+    reserved: &HashSet<String>,
+    cancellation: &Cancellation,
+    publish: bool,
+) -> Result<()> {
+    let name = node
+        .name
+        .to_str()
+        .ok_or_else(|| Problem::new("encoding", "无法读取暂存文件名。"))?;
+    let extension = file_suffix(&node.source, true);
+    for number in 2..=1000 {
+        if cancellation.is_cancelled() {
+            return Err(cancelled());
+        }
+        let candidate = paths::numbered_name(name, extension, number);
+        if reserved.contains(&paths::portable_key(&candidate))
+            || dest.entry(candidate.as_ref(), true)?.is_some()
+        {
+            continue;
+        }
+        if !publish {
+            return Ok(());
+        }
+        match dest.publish(&node.source, candidate.as_ref(), false) {
+            Ok(()) => return Ok(()),
+            Err(_) if dest.entry(candidate.as_ref(), true)?.is_some() => continue,
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err(Problem::new(
+        "exists",
+        format!("无法为“{name}”找到可用的编号。"),
+    ))
 }
 
 // Missing or invalid queue items get their own batch result. Protect any
@@ -171,6 +244,7 @@ struct Counts {
     bytes: u64,
     skipped: usize,
     overwritten: usize,
+    renamed: usize,
 }
 
 struct Node {

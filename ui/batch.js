@@ -108,22 +108,38 @@ function createBatchDialog() {
     return parts.join(" · ");
   }
 
+  function currentFilter() {
+    return active || items.some(item => settled(resultOf(item))) ? filters[mode] : "all";
+  }
+
+  function matchesFilter(item, filter) {
+    if (filter === "complete") return isComplete(item);
+    if (filter === "open") return !isComplete(item);
+    if (filter === "failed") {
+      const result = resultOf(item);
+      return result?.status === "failed" || (result?.status === "merged" && result.error);
+    }
+    return true;
+  }
+
+  function runnableItems() {
+    const filter = currentFilter();
+    return items.filter(item => matchesFilter(item, filter) && !isComplete(item));
+  }
+
   function syncResults() {
     const hasResults = items.some(item => settled(resultOf(item)));
-    const filter = hasResults ? filters[mode] : "all";
+    const filter = currentFilter();
     let visible = 0;
     for (const item of items) {
-      const complete = isComplete(item);
-      const result = resultOf(item);
-      const failed = result?.status === "failed" || (result?.status === "merged" && result.error);
-      item.row.hidden = (filter === "complete" && !complete) || (filter === "open" && complete) ||
-        (filter === "failed" && !failed);
+      const retrying = filter === "failed" && active?.includes(item) && !settled(resultOf(item));
+      item.row.hidden = !matchesFilter(item, filter) && !retrying;
       if (!item.row.hidden) visible++;
     }
     const result = detail && resultOf(detail);
     if (detail && (detail.row.hidden || !settled(result) || !items.includes(detail))) detail = null;
     for (const item of items) item.cell.setAttribute("aria-expanded", String(item === detail));
-    $("batch-filters").hidden = !hasResults;
+    $("batch-filters").hidden = !hasResults && filter === "all";
     for (const button of filterButtons) {
       button.setAttribute("aria-pressed", String(button.dataset.batchFilter === filter));
     }
@@ -147,7 +163,8 @@ function createBatchDialog() {
     const busy = active !== null || exporting || readingFolder;
     const converting = mode === "convert";
     syncConversionFields(conversionPrefix, converting);
-    const hasWork = items.some(item => !isComplete(item));
+    const queue = runnableItems();
+    const filter = currentFilter();
     $("batch-title").textContent = "批量" + operation();
     $("batch-output").hidden = mode === "test";
     $("batch-extract-settings").hidden = mode !== "extract";
@@ -169,7 +186,9 @@ function createBatchDialog() {
       button.setAttribute("aria-pressed", String(mode === option));
       button.disabled = busy;
     }
-    $("batch-clear").hidden = items.length === 0;
+    const clear = $("batch-clear");
+    clear.hidden = !items.some(item => matchesFilter(item, filter));
+    clear.textContent = { all: "清空", complete: "移除已完成项", open: "移除未完成项", failed: "移除失败项" }[filter];
     const current = $("batch-add-current");
     current.hidden = !state.listing || state.nested.length > 0 || Boolean(state.listing.embedded_target);
     current.disabled = busy || items.some(item => item.source === state.path) || items.length >= 64;
@@ -178,9 +197,10 @@ function createBatchDialog() {
     $("batch-close").disabled = $("batch-dismiss").disabled = active !== null || exporting;
     $("batch-cancel").hidden = !active;
     $("batch-cancel").disabled = cancelling;
-    $("batch-start").hidden = Boolean(active) || (items.length > 0 && !hasWork);
-    $("batch-start").disabled = busy || !hasWork;
-    $("batch-start").textContent = canExport() ? "重试未完成项" : "开始" + operation();
+    $("batch-start").hidden = Boolean(active) || (items.length > 0 && !queue.length);
+    $("batch-start").disabled = busy || !queue.length;
+    $("batch-start").textContent = filter === "failed" ? "重试失败项（" + queue.length + "）" :
+      canExport() ? "重试未完成项（" + queue.length + "）" : "开始" + operation();
     $("batch-report").hidden = Boolean(active) || !canExport();
     $("batch-report").disabled = exporting || readingFolder;
     const destination = parent ? visibleText(parent) : "各归档所在文件夹";
@@ -330,6 +350,7 @@ function createBatchDialog() {
     if (converting && !conversion) return error("请选择输出保护方式。");
     const keys = queue.map(resultKey);
     const previous = queue.map(resultOf);
+    filters[mode] = currentFilter();
     for (const [index, item] of queue.entries()) delete item.results[keys[index]];
     active = queue;
     activeKeys = keys;
@@ -374,12 +395,12 @@ function createBatchDialog() {
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    void run(items.filter(item => !isComplete(item)));
+    void run(runnableItems());
   });
   for (const button of filterButtons) {
     button.addEventListener("click", () => {
       filters[mode] = button.dataset.batchFilter;
-      syncResults();
+      syncControls();
     });
   }
   $("batch-detail-close").addEventListener("click", () => {
@@ -439,7 +460,15 @@ function createBatchDialog() {
   $("batch-add-current").addEventListener("click", () => add([state.path]));
   $("batch-add-folder").addEventListener("click", () => pickForBatch("archive_folder"));
   $("batch-clear").addEventListener("click", () => {
-    reset();
+    const filter = currentFilter();
+    const remaining = items.filter(item => !matchesFilter(item, filter));
+    if (remaining.length) {
+      items = remaining;
+      filters[mode] = "all";
+      detail = null;
+    } else {
+      reset();
+    }
     error();
     render();
     $("batch-add").focus();

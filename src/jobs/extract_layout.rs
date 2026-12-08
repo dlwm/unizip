@@ -62,7 +62,7 @@ pub(super) fn publish_smart(
     })
 }
 
-fn file_suffix(path: &Path, is_file: bool) -> &str {
+pub(super) fn file_suffix(path: &Path, is_file: bool) -> &str {
     if !is_file {
         return "";
     }

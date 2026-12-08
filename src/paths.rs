@@ -152,6 +152,13 @@ fn occupied(target: &Path) -> io::Result<bool> {
     }
 }
 
+pub(crate) fn numbered_name(name: &str, extension: &str, number: usize) -> String {
+    let stem = name.strip_suffix(extension).unwrap_or(name);
+    let suffix = format!(" ({number})");
+    let end = stem.floor_char_boundary(MAX_COMPONENT_BYTES - suffix.len() - extension.len());
+    format!("{}{suffix}{extension}", &stem[..end])
+}
+
 pub fn publish_output(
     stage: &Path,
     target: PathBuf,
@@ -163,8 +170,6 @@ pub fn publish_output(
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("");
-    let index = name.len().saturating_sub(extension.len());
-    let (stem, extension) = name.split_at(name.floor_char_boundary(index));
     let attempts = if keep_both { 1000 } else { 1 };
     for number in 1..=attempts {
         if cancelled() {
@@ -173,10 +178,7 @@ pub fn publish_output(
         let candidate = if number == 1 {
             target.clone()
         } else {
-            let suffix = format!(" ({number})");
-            let end =
-                stem.floor_char_boundary(MAX_COMPONENT_BYTES - suffix.len() - extension.len());
-            target.with_file_name(format!("{}{suffix}{extension}", &stem[..end]))
+            target.with_file_name(numbered_name(name, extension, number))
         };
         if occupied(&candidate)? {
             continue;
@@ -191,16 +193,20 @@ pub fn publish_output(
     Err(Problem::new("exists", "输出位置已存在，请换一个名称。"))
 }
 
+pub(super) fn portable_key(path: &str) -> String {
+    ComposingNormalizer::new_nfkc()
+        .normalize(path)
+        .chars()
+        .flat_map(char::to_lowercase)
+        .collect::<String>()
+}
+
 #[derive(Default)]
 pub struct PathTree(HashMap<String, (String, bool, bool)>);
 
 impl PathTree {
     pub fn insert(&mut self, path: &str, directory: bool) -> Result<()> {
-        let key = ComposingNormalizer::new_nfkc()
-            .normalize(path)
-            .chars()
-            .flat_map(char::to_lowercase)
-            .collect::<String>();
+        let key = portable_key(path);
         // Compare parents independently because normalization can change their lengths.
         let mut display = String::new();
         for (position, name) in path.split('/').enumerate() {

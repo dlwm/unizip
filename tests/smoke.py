@@ -832,12 +832,45 @@ def test_merge_extraction(folder):
     assert (destination / "docs/untouched.txt").read_bytes() == b"keep"
     assert_source_mark(existing)
 
+    numbered = folder / "numbered.zip"
+    with ZipFile(numbered, "w") as archive:
+        archive.writestr("docs/old.txt", b"copy")
+        archive.writestr("docs/old (2).txt", b"named by archive")
+        archive.writestr("docs/.env", b"new settings")
+    (destination / "docs/.env").write_bytes(b"settings")
+    keep = dict(request, source=str(numbered), merge_conflict="keep_both")
+    copied = invoke(keep)
+    assert (copied["files"], copied["renamed"], copied["overwritten"], copied["skipped"]) == (3, 2, 0, 0)
+    assert existing.read_bytes() == b"replace"
+    assert (destination / "docs/old (2).txt").read_bytes() == b"named by archive"
+    assert (destination / "docs/old (3).txt").read_bytes() == b"copy"
+    assert (destination / "docs/.env").read_bytes() == b"settings"
+    assert (destination / "docs/.env (2)").read_bytes() == b"new settings"
+    assert_source_mark(destination / "docs/old (3).txt")
+    assert invoke(keep)["renamed"] == 3
+    assert (destination / "docs/old (4).txt").read_bytes() == b"copy"
+
+    concurrent_sources = []
+    for number in range(2):
+        archive_path = folder / f"concurrent-{number}.zip"
+        with ZipFile(archive_path, "w") as archive:
+            archive.writestr("docs/shared.txt", str(number))
+        concurrent_sources.append(archive_path)
+    (destination / "docs/shared.txt").write_bytes(b"original")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        copies = list(pool.map(lambda source: invoke(dict(keep, source=str(source))), concurrent_sources))
+    assert all(result["renamed"] == 1 and not result["error"] for result in copies)
+    assert (destination / "docs/shared.txt").read_bytes() == b"original"
+    assert {(destination / f"docs/shared ({n}).txt").read_bytes() for n in (2, 3)} == {b"0", b"1"}
+
+
     (destination / "type.txt").mkdir()
     conflicting = folder / "conflict.zip"
     with ZipFile(conflicting, "w") as archive:
         archive.writestr("allowed.txt", b"allowed")
         archive.writestr("type.txt", b"collision")
-    invoke(dict(request, source=str(conflicting), merge_conflict="overwrite"), error="collision")
+    for policy in ("overwrite", "keep_both"):
+        invoke(dict(request, source=str(conflicting), merge_conflict=policy), error="collision")
     assert not (destination / "allowed.txt").exists()
     assert invoke(dict(request, source=str(conflicting), merge_conflict="skip"))["skipped"] == 1
     assert (destination / "type.txt").is_dir()
