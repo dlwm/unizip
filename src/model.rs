@@ -255,6 +255,8 @@ pub struct Listing {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first_volume: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_stem: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub embedded_zip: Option<EmbeddedZip>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub embedded_target: Option<EmbeddedTarget>,
@@ -491,6 +493,10 @@ pub struct Progress {
     pub path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub total_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volumes: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_items: Option<usize>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

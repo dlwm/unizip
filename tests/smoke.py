@@ -1203,6 +1203,38 @@ def test_password_retry_with_legacy_name(folder, base):
     assert (Path(result["path"]) / expected).read_bytes() == CONTENTS
 
 
+def test_extraction_progress(base):
+    folder = base / "progress"
+    folder.mkdir()
+    archive = folder / "sample.zip"
+    with ZipFile(archive, "w") as writer:
+        writer.writestr("notes/", b"")
+        writer.writestr("notes/one.txt", CONTENTS)
+        writer.writestr("two.txt", CONTENTS)
+    stream = folder / "sample.tar.gz"
+    with tarfile.open(stream, "w:gz") as writer:
+        entry = tarfile.TarInfo("one.txt")
+        entry.size = len(CONTENTS)
+        writer.addfile(entry, io.BytesIO(CONTENTS))
+    for source, file_count in [(archive, 2), (stream, 1)]:
+        stage = folder / (source.name + "-output")
+        stage.mkdir()
+        request = {"task": {"action": "extract", "source": str(source), "stage": str(stage),
+                            "passwords": [], "encoding": "auto"}, "data_limit": 2**30}
+        result = subprocess.run([BINARY, "--worker"], input=json.dumps(request).encode(),
+                                capture_output=True, check=True, timeout=30)
+        events = [json.loads(line) for line in result.stdout.splitlines()]
+        assert events[-1]["event"] == "finished", events[-1]
+        updates = [e["data"] for e in events if e["event"] == "progress"]
+        if source == archive:
+            assert updates[0]["total_bytes"] == 2 * len(CONTENTS)
+            assert updates[0]["total_items"] == 3  # two files and a directory
+        else:
+            assert "total_bytes" not in updates[0] and "total_items" not in updates[0]
+        assert updates[-1]["files"] == updates[-1]["total_items"] == file_count
+        assert updates[-1]["bytes"] == updates[-1]["total_bytes"] == file_count * len(CONTENTS)
+
+
 def test_created_volumes(folder, base):
     payload = folder / "分卷测试.bin"
     data = random.Random(42).randbytes(2 * 1024 * 1024 + 8_192)
@@ -1391,6 +1423,7 @@ def main():
         test_zip_comment_workflows(base, item)
         test_encrypted_creation(folder, base)
         test_password_retry_with_legacy_name(folder, base)
+        test_extraction_progress(base)
         test_created_volumes(folder, base)
         test_disk_zip(base)
         test_content_detection(base)
@@ -1532,13 +1565,14 @@ def main():
                 archive = uu_fixture(f"test_rar_multivolume_single_file.part{number}.rar", rar_dir)
                 parts.append(archive.rename(rar_dir / f"BAW2.part{number}.rar"))
             assert cli("test", parts[0])["bytes"] == 20111
-            assert Path(cli("list", parts[2])["listing"]["first_volume"]) == parts[0]
+            listing = cli("list", parts[2])["listing"]
+            assert Path(listing["first_volume"]) == parts[0] and listing["volume_stem"] == "BAW2"
             if sys.platform == "darwin":
                 # The same entry point as Explorer. macOS can run it without a progress panel.
                 subprocess.run([BINARY, "--extract-here", parts[2], parts[0], parts[1]],
                                check=True, timeout=30)
                 outputs = [p for p in rar_dir.iterdir() if p.is_dir()]
-                assert outputs == [rar_dir / "BAW2.part1"], outputs
+                assert outputs == [rar_dir / "BAW2"], outputs
                 data = (outputs[0] / "LibarchiveAddingTest.html").read_bytes()
                 assert len(data) == 20111 and data.endswith(b"</HTML>")
             for volume in range(1, 9):

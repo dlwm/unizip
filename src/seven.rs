@@ -172,7 +172,7 @@ struct Volume {
 struct VolumeState {
     source: PathBuf,
     family: VolumeFamily,
-    read: HashMap<String, u64>,
+    read: HashMap<PathBuf, u64>,
     problem: Option<Problem>,
 }
 
@@ -260,18 +260,24 @@ unsafe extern "C" fn open_volume(ctx: Handle, requested: *const Wide, output: *m
         // The upstream split handler asks for the next volume even when the stream is complete.
         return 1;
     }
-    if state.read.len() >= crate::model::MAX_VOLUMES && !state.read.contains_key(&name) {
-        state.problem = Some(Problem::new("limit", "分卷超过 128 个。"));
-        return -1;
-    }
     let Some(path) =
         crate::jobs::sources::volume_path(&state.source, state.source.with_file_name(&name))
     else {
         return 1;
     };
-    match open_regular(&path).and_then(Input::from_file) {
+    match open_regular(&path).and_then(|file| {
+        if path != state.source
+            && !state.read.contains_key(&path)
+            && state.read.len() + 1 >= crate::model::MAX_VOLUMES
+        {
+            return Err(Problem::new("limit", "分卷超过 128 个。"));
+        }
+        Input::from_file(file)
+    }) {
         Ok(input) => {
-            state.read.insert(name, input.length);
+            if path != state.source {
+                state.read.insert(path, input.length);
+            }
             unsafe {
                 output.write(input);
             }
@@ -640,6 +646,11 @@ impl<'a> Archive<'a> {
         }));
         let mut last = failure(1);
         for (id, format) in spec.candidates {
+            volume
+                .get_mut()
+                .map_err(|_| Problem::new("archive", "分卷信息无法读取。"))?
+                .read
+                .clear();
             let input = Input::from_file(open_regular(source)?)?;
             let bytes = input.length;
             let callbacks = Volume {
@@ -678,6 +689,10 @@ impl<'a> Archive<'a> {
             }
         }
         Err(last)
+    }
+
+    pub fn volume_count(&self) -> Option<usize> {
+        self._volume.lock().ok().map(|v| 1 + v.read.len())
     }
 
     pub fn archive_bytes(&self) -> u64 {

@@ -27,6 +27,7 @@ pub struct Payload {
     // Comments are not interpreted. Giving the decoder the fixed footer as
     // its end also keeps footer-like bytes in the comment out of detection.
     pub decode_end: u64,
+    pub unpacked_bytes: Option<u64>,
     pub entries: u64,
 }
 
@@ -463,10 +464,13 @@ fn candidate(file: &mut File, size: u64, eocd: u64, budget: &mut Budget) -> Chec
     let mut spans = Vec::new();
     let mut name = Vec::new();
     let mut remaining = entries.as_slice();
+    let mut unpacked_bytes = Some(0u64);
     for _ in 0..directory.count {
         budget.entry()?;
-        let (span, consumed) = local_span(file, remaining, offset, dir_start, &mut name, budget)?;
+        let (span, consumed, unpacked) =
+            local_span(file, remaining, offset, dir_start, &mut name, budget)?;
         spans.push(span);
+        unpacked_bytes = unpacked_bytes.and_then(|sum| sum.checked_add(unpacked));
         remaining = &remaining[consumed..];
     }
     if !remaining.is_empty() {
@@ -487,6 +491,7 @@ fn candidate(file: &mut File, size: u64, eocd: u64, budget: &mut Budget) -> Chec
             standalone,
         },
         decode_end,
+        unpacked_bytes,
         entries: directory.count,
     })
 }
@@ -541,7 +546,7 @@ fn local_span(
     boundary: u64,
     name: &mut Vec<u8>,
     budget: &mut Budget,
-) -> Checked<((u64, u64), usize)> {
+) -> Checked<((u64, u64), usize, u64)> {
     if entry.len() < 46 || !entry.starts_with(b"PK\x01\x02") {
         return Err(Invalid);
     }
@@ -553,6 +558,7 @@ fn local_span(
         return Err(Invalid);
     }
 
+    let mut unpacked: u64 = dword(entry, 24).into();
     let mut compressed: u64 = dword(entry, 20).into();
     let mut local: u64 = dword(entry, 42).into();
     let mut disk: u64 = word(entry, 34).into();
@@ -562,10 +568,7 @@ fn local_span(
         || disk == u64::from(u16::MAX)
     {
         let mut extra = zip64_extra(&entry[extra_at..extra_end])?;
-        if dword(entry, 24) == u32::MAX {
-            extra = extra.get(8..).ok_or(Invalid)?;
-        }
-        for field in [&mut compressed, &mut local] {
+        for field in [&mut unpacked, &mut compressed, &mut local] {
             if *field == u64::from(u32::MAX) {
                 if extra.len() < 8 {
                     return Err(Invalid);
@@ -603,7 +606,7 @@ fn local_span(
     if name.as_slice() != &entry[46..extra_at] {
         return Err(Invalid);
     }
-    Ok(((start, start + header_len + compressed), consumed))
+    Ok(((start, start + header_len + compressed), consumed, unpacked))
 }
 
 fn zip64_extra(mut extras: &[u8]) -> Checked<&[u8]> {

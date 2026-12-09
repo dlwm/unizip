@@ -314,6 +314,7 @@ pub struct Reader<'a> {
     raw_name: String,
     embedded_zip: Option<EmbeddedZip>,
     expected_zip_entries: Option<u64>,
+    zip_unpacked_bytes: Option<u64>,
     physical_size: u64,
     first: Option<Option<Entry>>,
 }
@@ -363,6 +364,7 @@ impl<'a> Reader<'a> {
             None
         };
         let validated = payload.as_ref().or(ordinary_zip.as_ref());
+        let zip_unpacked_bytes = validated.and_then(|zip| zip.unpacked_bytes);
         let expected_zip_entries = validated.map(|zip| zip.entries);
         let (start, end) =
             validated.map_or((0, physical_size), |zip| (zip.info.offset, zip.decode_end));
@@ -396,6 +398,7 @@ impl<'a> Reader<'a> {
                 .to_owned(),
             embedded_zip: payload.map(|zip| zip.info),
             expected_zip_entries,
+            zip_unpacked_bytes,
             physical_size,
             first: None,
         };
@@ -533,6 +536,13 @@ impl<'a> Reader<'a> {
 
     pub fn embedded_zip(&self) -> Option<&EmbeddedZip> {
         self.embedded_zip.as_ref()
+    }
+
+    pub fn zip_totals(&self) -> Option<(usize, Option<u64>)> {
+        Some((
+            usize::try_from(self.expected_zip_entries?).ok()?,
+            self.zip_unpacked_bytes,
+        ))
     }
 
     pub fn zip_stamp(&self) -> Option<ArchiveStamp> {

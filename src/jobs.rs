@@ -67,6 +67,8 @@ struct Report<'a, W> {
     out: &'a Mutex<W>,
     last: Instant,
     total_bytes: Option<u64>,
+    total_items: Option<usize>,
+    extracting: bool,
 }
 
 impl<W: Write> Report<'_, W> {
@@ -86,6 +88,8 @@ impl<W: Write> Report<'_, W> {
                 bytes,
                 path: path[..path.floor_char_boundary(MAX_PROGRESS_PATH)].to_owned(),
                 total_bytes: self.total_bytes,
+                volumes: None,
+                total_items: self.total_items,
             }),
         )
     }
@@ -134,6 +138,7 @@ fn list(reader: &mut Reader<'_>, report: &mut Report<'_, impl Write>) -> Result<
             embedded_target: None,
             input_identity: None,
             first_volume: None,
+            volume_stem: None,
             editable_zip: if editable && initial_stamp == reader.zip_stamp() {
                 initial_stamp
             } else {
@@ -328,6 +333,11 @@ impl<'a, 'b, W: Write> Contents<'a, 'b, W> {
                 let _ = file.set_modified(time);
             }
         }
+        if self.report.extracting {
+            self.report.total_items = Some(self.files);
+            self.report.total_bytes = Some(self.bytes);
+            self.report.send_progress(self.files, self.bytes, "")?;
+        }
         Ok(Outcome::Processed {
             files: self.files,
             bytes: self.bytes,
@@ -357,6 +367,20 @@ fn process(
     max_bytes: Option<u64>,
     report: &mut Report<'_, impl Write>,
 ) -> Result<Outcome> {
+    if report.extracting {
+        let totals = match selection {
+            Some(entries) => Some((
+                entries.len(),
+                entries.iter().try_fold(0u64, |n, e| n.checked_add(e.size?)),
+            )),
+            None => reader.zip_totals(),
+        };
+        report.total_items = totals.map(|(count, _)| count);
+        report.total_bytes = totals
+            .and_then(|(_, size)| size)
+            .filter(|n| *n <= model::MAX_OUTPUT);
+        report.send_progress(0, 0, "")?;
+    }
     let mut contents = Contents::new(stage, selection, max_bytes, report);
     let mut buffer = vec![0; 512 * 1024];
     let mut id = 0;
@@ -373,6 +397,16 @@ fn process(
             }
             contents.close(id)?;
         } else {
+            // ZIP's directory counts every record. Remove skipped records from
+            // the remaining work once the decoder has classified them.
+            if selection.is_none() && contents.report.extracting {
+                contents.report.total_items =
+                    contents.report.total_items.map(|n| n.saturating_sub(1));
+                contents.report.total_bytes = contents
+                    .report
+                    .total_bytes
+                    .and_then(|n| n.checked_sub(entry.size.unwrap_or(0)));
+            }
             reader.skip()?;
         }
         id += 1;
@@ -420,6 +454,27 @@ fn process_seven(
             entries.insert(entry.id as u32, entry);
         }
     }
+    let volumes = archive.volume_count().filter(|n| *n > 1);
+    if contents.report.extracting {
+        contents.report.total_items = Some(entries.len());
+        contents.report.total_bytes = entries
+            .values()
+            .try_fold(0u64, |n, e| n.checked_add(e.size?))
+            .filter(|n| *n <= model::MAX_OUTPUT);
+    }
+    if volumes.is_some() || contents.report.extracting {
+        send(
+            contents.report.out,
+            Event::Progress(Progress {
+                files: 0,
+                bytes: 0,
+                path: String::new(),
+                volumes,
+                total_items: contents.report.total_items,
+                total_bytes: contents.report.total_bytes,
+            }),
+        )?;
+    }
     let mut sink = SevenSink { contents, entries };
     archive.extract(&indices, &mut sink)?;
     if !sink.entries.is_empty() {
@@ -447,6 +502,7 @@ fn listing_seven(archive: &seven::Archive<'_>) -> Result<Outcome> {
             archive_bytes: archive.archive_bytes(),
             editable_zip: None,
             first_volume: None,
+            volume_stem: None,
             embedded_zip: None,
             embedded_target: None,
             input_identity: None,
@@ -1373,6 +1429,8 @@ pub fn worker() {
                 out: &writer,
                 last: Instant::now(),
                 total_bytes: None,
+                total_items: None,
+                extracting: matches!(task, Task::Extract { .. }),
             };
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 execute(task, &mut report)
@@ -1843,12 +1901,7 @@ fn batch_extract_request(
 ) -> Result<Request> {
     let first = volumes::Resolver::default().first(source);
     let source = first.as_deref().unwrap_or(source);
-    let (name, stem) = batch_stem(source)?;
-    let name = match stem {
-        Some("") | None => "已解压".into(),
-        Some(stem) if stem == name => format!("{name}-解压"),
-        Some(stem) => stem.into(),
-    };
+    let name = batch_folder_name(source)?;
     Ok(Request::Extract {
         source: source.to_owned(),
         parent: batch_parent(source, parent).to_owned(),
@@ -1863,11 +1916,23 @@ fn batch_extract_request(
     })
 }
 
+pub(crate) fn batch_folder_name(source: &Path) -> Result<String> {
+    let (name, stem) = batch_stem(source)?;
+    Ok(match stem {
+        Some("") | None => "已解压".into(),
+        Some(stem) if stem == name => format!("{name}-解压"),
+        Some(stem) => stem.into(),
+    })
+}
+
 fn batch_stem(source: &Path) -> Result<(&str, Option<&str>)> {
     let name = source
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or_else(|| Problem::new("options", "归档文件名无法读取。"))?;
+    if let Some(stem) = volumes::rar_set_stem(source) {
+        return Ok((name, Some(stem)));
+    }
     let lower = name.to_ascii_lowercase();
     let suffix = [
         ".tar.gz",
@@ -2325,6 +2390,12 @@ fn run_inner(
         inputs.verify()?;
     }
     if let Outcome::Listing { listing } = &mut outcome {
+        if listing.embedded_zip.is_none() {
+            listing.volume_stem = inputs
+                .as_ref()
+                .and_then(|input| volumes::rar_set_stem(&input.source))
+                .map(str::to_owned);
+        }
         listing.input_identity = inputs;
         listing.first_volume = first_volume;
     }
@@ -2600,6 +2671,10 @@ fn supervise(
                         Event::Progress(update) => {
                             updates += 1;
                             if updates > MAX_PROGRESS_EVENTS
+                                || update
+                                    .volumes
+                                    .is_some_and(|n| !(2..=model::MAX_VOLUMES).contains(&n))
+                                || update.total_items.is_some_and(|n| n > model::MAX_ENTRIES)
                                 || update.files > model::MAX_ENTRIES
                                 || update.path.len() > MAX_PROGRESS_PATH
                                 || update
@@ -2609,8 +2684,9 @@ fn supervise(
                                 return Err(Problem::new("protocol", "解压进程进度消息超出限制。"));
                             }
                             activity.store(start.elapsed().as_millis() as u64, Ordering::Relaxed);
-                            if last_forwarded
-                                .is_none_or(|time| time.elapsed() >= Duration::from_millis(100))
+                            if update.volumes.is_some()
+                                || last_forwarded
+                                    .is_none_or(|time| time.elapsed() >= Duration::from_millis(100))
                             {
                                 last_forwarded = Some(Instant::now());
                                 progress(update);

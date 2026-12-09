@@ -174,6 +174,22 @@ fn rar_volume_header(source: &Path) -> Option<RarHeader> {
     Some(RarHeader::Five(number))
 }
 
+/// Only a confirmed first volume may contribute a set name. A standalone
+/// archive can legitimately have a name such as "lecture.part1.rar".
+pub(crate) fn rar_set_stem(source: &Path) -> Option<&str> {
+    let part = RarPart::parse(source)?;
+    if part.index != 1
+        || crate::paths::archive_path(part.prefix).as_deref().ok() != Some(part.prefix)
+    {
+        return None;
+    }
+    matches!(
+        rar_volume_header(source)?,
+        RarHeader::Four { first: true } | RarHeader::Five(0)
+    )
+    .then_some(part.prefix)
+}
+
 fn vint(input: &mut &[u8]) -> Option<u64> {
     let mut number = 0;
     for shift in (0..=63).step_by(7) {
@@ -406,7 +422,14 @@ mod tests {
             batch_inputs([&second, &independent, &first, &tenth, &other].map(PathBuf::clone)),
             [first.clone(), independent, other]
         );
+        assert_eq!(rar_set_stem(&first), Some("BAW2"));
+        assert_eq!(rar_set_stem(&second), None);
+        let single = path("Lecture.part1.rar");
+        header[10] &= !1;
+        fs::write(&single, header).unwrap();
+        assert_eq!(rar_set_stem(&single), None);
         fs::copy(&first, path("BAW2.part01.rar")).unwrap();
+        assert_eq!(rar_set_stem(&path("BAW2.part01.rar")), Some("BAW2"));
         assert_eq!(Resolver::default().first(&tenth), None);
     }
 }

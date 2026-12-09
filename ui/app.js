@@ -1244,7 +1244,7 @@ function showOperation(mode, source = null, initialAction = "add", scope = state
   $("selection-note").textContent = mode === "unlock" ? visibleText(source.nested?.member ?? basename(source.path))
     : mode === "preview" || mode === "open_nested" || saveEntry ? visibleText(source.path)
     : selection.length ? `解压所选 ${selection.length} 项` : "解压全部可写入的条目";
-  let base = state.path ? extractionName(state.path) : "";
+  let base = state.listing?.volume_stem ?? (state.path ? extractionName(state.path) : "");
   const candidate = state.embeddedChoices?.findIndex(choice => choice.target.footer === state.operation.embedded?.footer);
   if (extract && candidate > 0) base += `-${candidate + 1}`;
   $("output-name").value = extract ? base || "已解压" : revise ? (base || "归档") + "-修改.zip"
