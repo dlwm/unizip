@@ -2,6 +2,15 @@
 
 const releases = [
   {
+    version: "1.2.1",
+    date: "2026-12-09",
+    changes: [
+      "右键解压会显示分卷数，并用归档名称创建目标文件夹，例如 BAW2.part1.rar 解压到 BAW2。",
+      "Windows 解压小窗新增进度百分比、速度和预计剩余时间，来源与目标路径可展开查看。",
+      "Windows 解压小窗为任务栏提供 UniZip 图标。",
+    ],
+  },
+  {
     version: "1.2.0",
     date: "2026-12-09",
     changes: [
