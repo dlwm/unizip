@@ -86,7 +86,71 @@ def test_source_delivery(base):
     if os.name != "nt":
         (project / "target" / "link").symlink_to(project / "src")
         assert invoke(dict(request, name="pruned.zip", source_delivery=True))["files"] == len(keep)
-        invoke(dict(request, name="unsafe-full.zip"), error="unsafe_path")
+        assert members(invoke(dict(request, name="full-with-link.zip"))) == {
+            "demo-project/" + name for name in keep + omit
+        }
+
+
+def test_skip_special_sources(base):
+    source = base / "source-links"
+    source.mkdir()
+    (source / "keep.txt").write_bytes(CONTENTS)
+    (source / "empty").mkdir()
+    outside = base / "outside-source"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("outside selection")
+    if os.name == "nt":
+        # Windows can create a directory junction without developer mode.
+        junction = source / "directory-junction"
+        subprocess.run(["cmd.exe", "/c", "mklink", "/J", str(junction), str(outside)],
+                       capture_output=True, check=True)
+        special = [junction]
+        equivalent = [str(junction) + os.sep]
+    else:
+        special = [source / name for name in ("codex-sessions", "missing", "loop", "pipe", "bad\\link")]
+        special[0].symlink_to(outside / "secret.txt")
+        special[1].symlink_to(source / "missing-target")
+        special[2].symlink_to(source, target_is_directory=True)
+        os.mkfifo(special[3])
+        special[4].symlink_to(outside / "secret.txt")
+        equivalent = [str(special[2]) + "/.", str(special[2]) + "/"]
+    request = {"mode": "create", "parent": str(base), "format": "zip", "level": 5,
+               "sources": [str(source), *(str(path) for path in special), *equivalent]}
+    try:
+        result = invoke(dict(request, name="links.zip"))
+        assert result["files"] == 1, result
+        with ZipFile(result["path"]) as archive:
+            assert archive.namelist() == ["source-links/", "source-links/empty/", "source-links/keep.txt"]
+            assert archive.read("source-links/keep.txt") == CONTENTS
+
+        encrypted = invoke(dict(request, name="links.7z", format="seven_zip", encrypt_names=True),
+                           ["fixture-password"])
+        assert cli("test", encrypted["path"], password="fixture-password")["files"] == 1
+        split = invoke(dict(request, name="links-split.zip", volume_mib=1))
+        assert cli("test", split["first_volume"])["files"] == 1
+
+        original = base / "original-links.zip"
+        with ZipFile(original, "w") as archive:
+            archive.writestr("original.txt", CONTENTS)
+        stamp = cli("list", original)["listing"]["editable_zip"]
+        revision = {"mode": "revise", "source": str(original), "encoding": "auto", "parent": str(base),
+                    "name": "revised-links.zip", "stamp": stamp,
+                    "edit": {"operation": "add", "sources": request["sources"], "directory": ""}}
+        revised = invoke(revision)
+        with ZipFile(revised["path"]) as archive:
+            assert sorted(archive.namelist()) == ["original.txt", "source-links/", "source-links/empty/",
+                                                 "source-links/keep.txt"]
+
+        only_special = [*(str(path) for path in special), *equivalent]
+        invoke(dict(request, name="only-links.zip", sources=only_special), error="options")
+        invoke(dict(revision, name="only-links-revision.zip",
+                    edit=dict(revision["edit"], sources=only_special)), error="options")
+        assert not (base / "only-links.zip").exists()
+        assert not (base / "only-links-revision.zip").exists()
+        assert not list(base.glob(".unizip-*"))
+    finally:
+        if os.name == "nt":
+            junction.rmdir()
 
 
 def test_source_snapshot(base):
@@ -1414,6 +1478,7 @@ def main():
         if sys.platform == "darwin":
             test_finder_extract_here(folder / "finder")
         test_source_delivery(base)
+        test_skip_special_sources(base)
         test_source_snapshot(base)
         test_save_entry(base)
         test_batch_conversion(base, item)

@@ -53,7 +53,11 @@ fn allowed(task: &Task) -> Result<(Vec<ReadAccess>, Option<PathBuf>)> {
         | Task::ScanEmbedded { source, .. } => (Some(source), &[][..], None),
     };
     for source in sources {
+        let source = source.components().as_path();
         let metadata = fs::symlink_metadata(source)?;
+        if !crate::paths::is_local_archive_source(&metadata) {
+            continue;
+        }
         read.push(ReadAccess {
             path: fs::canonicalize(source)?,
             directory: metadata.is_dir(),

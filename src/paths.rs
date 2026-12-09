@@ -275,6 +275,10 @@ pub(crate) fn open_existing(path: &Path, write: bool) -> Result<fs::File> {
     Ok(file)
 }
 
+pub(crate) fn is_local_archive_source(meta: &fs::Metadata) -> bool {
+    !is_redirected(meta) && (meta.is_dir() || meta.is_file())
+}
+
 pub fn is_redirected(meta: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {

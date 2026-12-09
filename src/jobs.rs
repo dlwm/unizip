@@ -847,13 +847,18 @@ impl<'a, 'b, W: Write> WriteEntries<'a, 'b, W> {
     }
 
     fn add_local(&mut self, roots: Vec<PathBuf>, directory: &str) -> Result<()> {
-        visit_local(roots, directory, self.entries, false, |path, name, meta| {
+        let initial = self.entries;
+        visit_local(roots, directory, initial, false, |path, name, meta| {
             if meta.is_dir() {
                 self.write(name, None, meta.modified().ok(), |_| Ok(0))
             } else {
                 self.write_local_file(path, name, None)
             }
-        })
+        })?;
+        if self.entries == initial {
+            return Err(Problem::new("options", "没有可加入的文件或文件夹。"));
+        }
+        Ok(())
     }
 
     fn write_local_file(
@@ -901,53 +906,50 @@ fn visit_local(
     source_delivery: bool,
     mut visit: impl FnMut(&Path, &str, fs::Metadata) -> Result<()>,
 ) -> Result<()> {
-    let mut stack = Vec::new();
-    for path in roots.into_iter().rev() {
-        let name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .ok_or_else(|| Problem::new("unsafe_path", "无法读取所选文件名。"))?;
-        let name = archive_component(name)?;
-        let name = if directory.is_empty() {
-            name
-        } else {
-            format!("{directory}/{name}")
-        };
-        stack.push((path, name));
-    }
-    while let Some((path, name)) = stack.pop() {
+    let mut stack: Vec<_> = roots
+        .into_iter()
+        .rev()
+        // A trailing separator can make symlink_metadata follow a directory link.
+        .map(|path| (path.components().as_path().to_owned(), directory.to_owned()))
+        .collect();
+    while let Some((path, parent_name)) = stack.pop() {
         check_entry_count(seen)?;
         seen += 1;
-        let name = paths::archive_path(&name)?;
         let meta = fs::symlink_metadata(&path)?;
-        if paths::is_redirected(&meta) || !(meta.is_dir() || meta.is_file()) {
-            return Err(Problem::new(
-                "unsafe_path",
-                format!("压缩来源包含链接或特殊文件：{name}"),
-            ));
+        if !paths::is_local_archive_source(&meta) {
+            continue;
         }
+        let part = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| Problem::new("unsafe_path", "来源文件名无法转换为 Unicode。"))?;
+        let part = archive_component(part)?;
+        let name = if parent_name.is_empty() {
+            part
+        } else {
+            paths::archive_path(&format!("{parent_name}/{part}"))?
+        };
         let directory = meta.is_dir();
         visit(&path, &name, meta)?;
         if directory {
             let mut children = Vec::new();
             for child in fs::read_dir(path)? {
                 let child = child?;
-                let part = child.file_name();
-                let part = part
-                    .to_str()
-                    .ok_or_else(|| Problem::new("unsafe_path", "来源文件名无法转换为 Unicode。"))?;
-                // Filter only descendants. An explicitly selected root is always included.
+                // Filter only descendants. An explicitly selected directory is included.
                 if source_delivery
-                    && matches!(part, ".git" | "node_modules" | "target")
+                    && matches!(
+                        child.file_name().to_str(),
+                        Some(".git" | "node_modules" | "target")
+                    )
                     && child.file_type()?.is_dir()
                 {
                     continue;
                 }
                 check_entry_count(seen + stack.len() + children.len())?;
-                children.push((child.path(), format!("{name}/{}", archive_component(part)?)));
+                children.push(child.path());
             }
-            children.sort_unstable_by(|a, b| b.1.cmp(&a.1));
-            stack.extend(children);
+            children.sort_unstable_by(|a, b| b.file_name().cmp(&a.file_name()));
+            stack.extend(children.into_iter().map(|path| (path, name.clone())));
         }
     }
     Ok(())
@@ -1009,6 +1011,9 @@ fn create(
         });
         Ok(())
     })?;
+    if items.is_empty() {
+        return Err(Problem::new("options", "没有可压缩的文件或文件夹。"));
+    }
     report.total_bytes = Some(bytes);
     report.send_progress(0, 0, "")?;
     if let (Format::SevenZip, [password]) = (format, passwords) {
@@ -2056,8 +2061,12 @@ fn run_inner(
                 return Err(Problem::new("limit", "压缩来源数量超限。"));
             }
             for source in sources {
+                let source = source.components().as_path();
                 let meta = fs::symlink_metadata(source)?;
-                if meta.is_dir() && root.starts_with(fs::canonicalize(source)?) {
+                if meta.is_dir()
+                    && paths::is_local_archive_source(&meta)
+                    && root.starts_with(fs::canonicalize(source)?)
+                {
                     return Err(Problem::new(
                         "options",
                         "压缩包必须保存到源文件夹以外的位置。",
