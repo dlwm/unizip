@@ -25,14 +25,15 @@ use zeroize::{Zeroize, Zeroizing};
 
 #[cfg(any(windows, target_os = "macos"))]
 mod archive_drag;
-#[cfg(windows)]
-mod explorer_drag;
 mod batch_folder;
 #[cfg(target_os = "macos")]
 mod create_progress;
+#[cfg(windows)]
+mod explorer_drag;
 #[cfg(target_os = "macos")]
 mod finder_drag;
 mod nested;
+mod open_entry;
 
 type Response<T> = std::result::Result<T, WorkerError>;
 
@@ -294,7 +295,16 @@ async fn perform(
     credentials: Vec<String>,
     expected_input: Option<jobs::sources::ArchiveIdentity>,
 ) -> Response<Outcome> {
-    perform_job(app, window, request, password, credentials, expected_input, true).await
+    perform_job(
+        app,
+        window,
+        request,
+        password,
+        credentials,
+        expected_input,
+        true,
+    )
+    .await
 }
 
 async fn perform_job(
@@ -359,6 +369,9 @@ async fn perform_job(
             | Request::OpenNested {
                 source, embedded, ..
             }
+            | Request::OpenEntry {
+                source, embedded, ..
+            }
             | Request::Extract {
                 source, embedded, ..
             }
@@ -380,12 +393,22 @@ async fn perform_job(
         {
             passwords = unlocked.passwords.clone();
         }
+        let (request, staged_entry) = if matches!(request, Request::OpenEntry { .. }) {
+            let cache = worker_app
+                .path()
+                .app_cache_dir()
+                .map_err(|error| issue("io", error.to_string()))?;
+            let (request, pending) = open_entry::prepare(request, &cache)?;
+            (request, Some(pending))
+        } else {
+            (request, None)
+        };
         let (request, staged_nested) = state.nested.lock().unwrap().prepare(request, &passwords)?;
         let retained = listing_source.map(|path| (path, passwords.clone()));
         let result = jobs::run(
             request,
             std::mem::take(&mut *passwords),
-            cancellation,
+            cancellation.clone(),
             worker_app.path().resource_dir().ok().as_deref(),
             expected_input,
             |update| match update {
@@ -408,6 +431,13 @@ async fn perform_job(
         }
         if let Some(slot) = staged_nested {
             return state.nested.lock().unwrap().finish(slot, result?);
+        }
+        if let Some(entry) = staged_entry {
+            let outcome = result?;
+            if cancellation.is_cancelled() {
+                return Err(issue("cancelled", "操作已取消。"));
+            }
+            return entry.finish(outcome, open_entry::open_with_system);
         }
         result
     })
@@ -1309,6 +1339,9 @@ pub fn run() {
             open_finder_service_settings,
         ])
         .setup(|app| {
+            if let Ok(cache) = app.path().app_cache_dir() {
+                tauri::async_runtime::spawn_blocking(move || open_entry::prune(&cache));
+            }
             #[cfg(target_os = "macos")]
             {
                 app.set_menu(desktop_menu(app.handle())?)?;

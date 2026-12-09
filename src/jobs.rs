@@ -1540,6 +1540,13 @@ pub enum Request {
         max_bytes: Option<u64>,
     },
     #[cfg(feature = "desktop")]
+    OpenEntry {
+        source: PathBuf,
+        encoding: Encoding,
+        entry: Entry,
+        embedded: Option<EmbeddedTarget>,
+    },
+    #[cfg(feature = "desktop")]
     OpenNested {
         source: PathBuf,
         encoding: Encoding,
@@ -2140,6 +2147,10 @@ fn run_inner(
                 embedded,
                 max_bytes,
             }
+        }
+        #[cfg(feature = "desktop")]
+        Request::OpenEntry { .. } => {
+            return Err(Problem::new("options", "请在归档窗口中打开文件。").into());
         }
         #[cfg(feature = "desktop")]
         Request::OpenNested { .. } => {
