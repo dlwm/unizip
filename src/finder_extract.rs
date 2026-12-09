@@ -44,10 +44,13 @@ fn execute(paths: impl Iterator<Item = PathBuf>, show_panel: bool) -> Result<()>
 #[cfg_attr(not(feature = "desktop"), allow(dead_code))]
 enum Activity {
     Started {
-        name: String,
-        position: usize,
-        total: usize,
+        #[cfg(windows)]
+        source: PathBuf,
+        #[cfg(windows)]
+        destination: PathBuf,
+        title: String,
     },
+    Title(String),
     Progress(Progress),
 }
 
@@ -80,11 +83,25 @@ fn extract(
             None,
             |update| match update {
                 Update::Batch(BatchUpdate::Started { index }) => activity(Activity::Started {
-                    name: label(&sources[index]),
-                    position: offset + index + 1,
-                    total,
+                    #[cfg(windows)]
+                    source: sources[index].clone(),
+                    #[cfg(windows)]
+                    destination: jobs::batch_folder_name(&sources[index])
+                        .map(|name| sources[index].with_file_name(name))
+                        .unwrap_or_else(|_| {
+                            sources[index].parent().unwrap_or(Path::new(".")).to_owned()
+                        }),
+                    title: extraction_title(&sources[index], offset + index + 1, total, None),
                 }),
-                Update::Batch(BatchUpdate::Progress { progress, .. }) => {
+                Update::Batch(BatchUpdate::Progress { index, progress }) => {
+                    if progress.volumes.is_some() {
+                        activity(Activity::Title(extraction_title(
+                            &sources[index],
+                            offset + index + 1,
+                            total,
+                            progress.volumes,
+                        )));
+                    }
                     activity(Activity::Progress(progress))
                 }
                 _ => {}
@@ -161,6 +178,19 @@ fn item_error(result: &BatchResult) -> Option<&WorkerError> {
     }
 }
 
+fn extraction_title(path: &Path, position: usize, total: usize, volumes: Option<usize>) -> String {
+    let mut title = if total > 1 {
+        format!("第 {position}/{total} 个压缩包 · ")
+    } else {
+        String::new()
+    };
+    title.push_str(&label(path));
+    if let Some(count) = volumes {
+        title.push_str(&format!("（共 {count} 卷）"));
+    }
+    title
+}
+
 fn label(path: &Path) -> String {
     visible(
         &path
@@ -177,4 +207,23 @@ fn visible(text: &str, max: usize) -> String {
         .take(max)
         .map(|c| if c.is_control() || matches!(c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}') { '�' } else { c })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn distinguishes_archives_from_volumes() {
+        let set = Path::new("BAW2.part1.rar");
+        assert_eq!(extraction_title(set, 1, 1, None), "BAW2.part1.rar");
+        assert_eq!(
+            extraction_title(set, 1, 1, Some(3)),
+            "BAW2.part1.rar（共 3 卷）"
+        );
+        assert_eq!(
+            extraction_title(set, 2, 4, Some(3)),
+            "第 2/4 个压缩包 · BAW2.part1.rar（共 3 卷）"
+        );
+    }
 }

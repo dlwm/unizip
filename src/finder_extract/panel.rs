@@ -121,18 +121,8 @@ impl Panel {
 
     fn update(&self, update: Activity) {
         match update {
-            Activity::Started {
-                name,
-                position,
-                total,
-            } => {
-                self.filename.setStringValue(&NSString::from_str(&name));
-                let status = if total > 1 {
-                    format!("正在读取第 {position} / {total} 个压缩包")
-                } else {
-                    "正在读取归档".to_owned()
-                };
-                self.status.setStringValue(&NSString::from_str(&status));
+            Activity::Started { title, .. } | Activity::Title(title) => {
+                self.filename.setStringValue(&NSString::from_str(&title));
             }
             Activity::Progress(progress) => {
                 self.status.setStringValue(&NSString::from_str(&format!(
