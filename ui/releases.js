@@ -2,6 +2,14 @@
 
 const releases = [
   {
+    version: "1.3.0",
+    date: "2026-12-11",
+    changes: [
+      t("应用界面和 README 支持 19 种语言。默认跟随系统，也可在设置中手动切换。"),
+      t("Windows 安装提示和 macOS 访达快速操作跟随系统显示语言。升级时保留已有的右键菜单选择。"),
+    ],
+  },
+  {
     version: "1.2.2",
     date: "2026-12-09",
     changes: [
