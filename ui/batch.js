@@ -25,7 +25,7 @@ function createBatchDialog() {
   let readingFolder = false;
   const filterButtons = [...$("batch-filters").querySelectorAll("button")];
 
-  const modes = { extract: "解压", test: "校验", convert: "转换" };
+  const modes = { extract: t("解压"), test: t("校验"), convert: t("转换") };
   const conversionPrefix = "batch-convert";
   const operation = () => modes[mode];
   const resultKey = item => {
@@ -63,19 +63,19 @@ function createBatchDialog() {
 
   function describe(result) {
     switch (result?.status) {
-      case "running": return result.detail || "正在" + operation();
+      case "running": return result.detail || t("正在") + operation();
       case "verified":
-        return (result.skipped ? "部分校验" : "校验通过") + " · " +
-          result.files.toLocaleString() + " 个文件 · " + size(result.bytes) +
-          (result.skipped ? " · 跳过 " + result.skipped.toLocaleString() + " 项" : "");
+        return (result.skipped ? t("部分校验") : t("校验通过")) + " · " +
+          result.files.toLocaleString(unizipLocale) + t(" 个文件 · ") + size(result.bytes) +
+          (result.skipped ? t(" · 跳过 ") + result.skipped.toLocaleString(unizipLocale) + t(" 项") : "");
       case "completed":
-        return "完成 · " + visibleText(basename(result.path)) + " · " + result.files.toLocaleString() + " 个文件" +
-          (result.skipped ? " · 拦截 " + result.skipped.toLocaleString() + " 项" : "") + downloadMarkNote(result);
+        return t("完成 · ") + visibleText(basename(result.path)) + " · " + result.files.toLocaleString(unizipLocale) + t(" 个文件") +
+          (result.skipped ? t(" · 拦截 ") + result.skipped.toLocaleString(unizipLocale) + t(" 项") : "") + downloadMarkNote(result);
       case "merged": return describeMerge(result);
-      case "skipped": return "已跳过 · " + message(result.error);
-      case "failed": return "失败 · " + message(result.error);
-      case "cancelled": return "已取消";
-      default: return "等待";
+      case "skipped": return t("已跳过 · ") + message(result.error);
+      case "failed": return t("失败 · ") + message(result.error);
+      case "cancelled": return t("已取消");
+      default: return t("等待");
     }
   }
 
@@ -99,12 +99,12 @@ function createBatchDialog() {
       const complete = Object.values(counts).reduce((total, count) => total + count, 0);
       parts.push(complete + "/" + items.length);
     }
-    if (counts.completed) parts.push("完成 " + counts.completed);
-    if (counts.verified) parts.push("通过 " + counts.verified);
-    if (counts.partial) parts.push((mode === "test" ? "部分校验 " : "部分写入 ") + counts.partial);
-    if (counts.skipped) parts.push("跳过 " + counts.skipped);
-    if (counts.failed) parts.push("失败 " + counts.failed);
-    if (counts.cancelled) parts.push("取消 " + counts.cancelled);
+    if (counts.completed) parts.push(t("完成 ") + counts.completed);
+    if (counts.verified) parts.push(t("通过 ") + counts.verified);
+    if (counts.partial) parts.push((mode === "test" ? t("部分校验 ") : t("部分写入 ")) + counts.partial);
+    if (counts.skipped) parts.push(t("跳过 ") + counts.skipped);
+    if (counts.failed) parts.push(t("失败 ") + counts.failed);
+    if (counts.cancelled) parts.push(t("取消 ") + counts.cancelled);
     return parts.join(" · ");
   }
 
@@ -143,10 +143,10 @@ function createBatchDialog() {
     for (const button of filterButtons) {
       button.setAttribute("aria-pressed", String(button.dataset.batchFilter === filter));
     }
-    $("batch-count").textContent = (filter === "all" ? items.length : visible + "/" + items.length) + " 个归档";
+    $("batch-count").textContent = (filter === "all" ? items.length : visible + "/" + items.length) + t(" 个归档");
     $("batch-empty").hidden = visible > 0;
-    $("batch-empty").textContent = items.length ? "当前筛选下没有归档。" : "添加归档，或将多个文件拖到这里。";
-    $("batch-summary").textContent = readingFolder ? "正在添加文件夹中的归档…" : summary();
+    $("batch-empty").textContent = items.length ? t("当前筛选下没有归档。") : t("添加归档，或将多个文件拖到这里。");
+    $("batch-summary").textContent = readingFolder ? t("正在添加文件夹中的归档…") : summary();
     $("batch-detail").hidden = !detail;
     if (detail) {
       $("batch-detail-name").textContent = visibleText(basename(detail.source));
@@ -165,7 +165,7 @@ function createBatchDialog() {
     syncConversionFields(conversionPrefix, converting);
     const queue = runnableItems();
     const filter = currentFilter();
-    $("batch-title").textContent = "批量" + operation();
+    $("batch-title").textContent = t("批量") + operation();
     $("batch-output").hidden = mode === "test";
     $("batch-extract-settings").hidden = mode !== "extract";
     const settings = $("batch-destination-summary");
@@ -180,7 +180,7 @@ function createBatchDialog() {
     if (!merging()) $("batch-extract-merge-note").hidden = true;
     $("batch-test-hint").hidden = mode !== "test";
     $("batch-convert-options").hidden = !converting;
-    $("batch-password-caption").textContent = converting ? "原包密码（可选）" : "本批密码（可选）";
+    $("batch-password-caption").textContent = converting ? t("原包密码（可选）") : t("本批密码（可选）");
     for (const option of Object.keys(modes)) {
       const button = $("batch-mode-" + option);
       button.setAttribute("aria-pressed", String(mode === option));
@@ -188,7 +188,7 @@ function createBatchDialog() {
     }
     const clear = $("batch-clear");
     clear.hidden = !items.some(item => matchesFilter(item, filter));
-    clear.textContent = { all: "清空", complete: "移除已完成项", open: "移除未完成项", failed: "移除失败项" }[filter];
+    clear.textContent = { all: t("清空"), complete: t("移除已完成项"), open: t("移除未完成项"), failed: t("移除失败项") }[filter];
     const current = $("batch-add-current");
     current.hidden = !state.listing || state.nested.length > 0 || Boolean(state.listing.embedded_target);
     current.disabled = busy || items.some(item => item.source === state.path) || items.length >= 64;
@@ -199,11 +199,11 @@ function createBatchDialog() {
     $("batch-cancel").disabled = cancelling;
     $("batch-start").hidden = Boolean(active) || (items.length > 0 && !queue.length);
     $("batch-start").disabled = busy || !queue.length;
-    $("batch-start").textContent = filter === "failed" ? "重试失败项（" + queue.length + "）" :
-      canExport() ? "重试未完成项（" + queue.length + "）" : "开始" + operation();
+    $("batch-start").textContent = filter === "failed" ? t("重试失败项（") + queue.length + "）" :
+      canExport() ? t("重试未完成项（") + queue.length + "）" : t("开始") + operation();
     $("batch-report").hidden = Boolean(active) || !canExport();
     $("batch-report").disabled = exporting || readingFolder;
-    const destination = parent ? visibleText(parent) : "各归档所在文件夹";
+    const destination = parent ? visibleText(parent) : t("各归档所在文件夹");
     $("batch-destination").textContent = destination;
     $("batch-destination").title = destination;
     $("batch-reset-destination").hidden = !parent;
@@ -228,7 +228,7 @@ function createBatchDialog() {
       const result = element("td");
       result.append(item.cell);
       const actions = element("td");
-      const label = "移除 " + displayName;
+      const label = t("移除 ") + displayName;
       const remove = button("", "button icon-only", () => {
         items = items.filter(entry => entry !== item);
         error();
@@ -252,7 +252,7 @@ function createBatchDialog() {
     const added = [...new Set(paths)].filter(path => !known.has(path));
     if (items.length + added.length > 64) {
       render();
-      error("一次最多加入 64 个归档。请分批选择。");
+      error(t("一次最多加入 64 个归档。请分批选择。"));
       return;
     }
     error();
@@ -334,8 +334,8 @@ function createBatchDialog() {
     if (phase === "finished") item.results[key] = result;
     else if (phase === "started") item.results[key] = { status: "running" };
     else if (phase === "progress") {
-      const detail = progress.files === 0 && progress.bytes === 0 ? "正在" + operation()
-        : operation() + "中 · " + progress.files.toLocaleString() + " 个文件 · " + size(progress.bytes);
+      const detail = progress.files === 0 && progress.bytes === 0 ? t("正在") + operation()
+        : operation() + t("中 · ") + progress.files.toLocaleString(unizipLocale) + t(" 个文件 · ") + size(progress.bytes);
       item.results[key] = { status: "running", detail };
     }
     updateCell(item);
@@ -347,7 +347,7 @@ function createBatchDialog() {
     const converting = mode === "convert";
     if (converting && (!$("batch-convert-protection").reportValidity() || !$("batch-convert-password").reportValidity())) return;
     const conversion = converting ? conversionSettings(conversionPrefix) : null;
-    if (converting && !conversion) return error("请选择输出保护方式。");
+    if (converting && !conversion) return error(t("请选择输出保护方式。"));
     const keys = queue.map(resultKey);
     const previous = queue.map(resultOf);
     filters[mode] = currentFilter();
@@ -376,7 +376,7 @@ function createBatchDialog() {
       const output = result.items.findLast(item => Boolean(item.result.path))?.result;
       if (output) rememberDestination(output.status === "merged" ? output.path : dirname(output.path));
       const hasUnmarked = result.items.some(item => item.result.source_mark_unavailable);
-      status("批量" + operation() + " · " + summary(false) + downloadMarkNote({ source_mark_unavailable: hasUnmarked }), false, Boolean(output));
+      status(t("批量") + operation() + " · " + summary(false) + downloadMarkNote({ source_mark_unavailable: hasUnmarked }), false, Boolean(output));
     } catch (problem) {
       for (const [index, item] of queue.entries()) {
         const key = keys[index];
@@ -451,7 +451,7 @@ function createBatchDialog() {
     } finally {
       exporting = false;
       render();
-      if (exported) $("batch-summary").append(" · 报告已导出");
+      if (exported) $("batch-summary").append(t(" · 报告已导出"));
       $("batch-report").focus();
       drainPending();
     }

@@ -22,7 +22,7 @@ RUN --mount=type=bind,from=engine-downloads,target=/source-cache \
     done \
     && UNIZIP_SOURCE_CACHE=/engine-cache UNIZIP_ENGINE_PLATFORM=WindowsCross bash scripts/prepare-engines.sh
 
-COPY packaging/windows/explorer.cpp packaging/windows/extensions.txt packaging/windows/
+COPY packaging/windows/explorer.cpp packaging/windows/explorer-locales.inc packaging/windows/extensions.txt packaging/windows/
 COPY scripts/explorer-package.py scripts/
 RUN python3 scripts/explorer-package.py --extension-header packaging/windows/archive_extensions.inc
 RUN x86_64-w64-mingw32-g++ -std=c++17 -O2 -shared -static -s packaging/windows/explorer.cpp -o .engine/runtime/UniZipExplorer.dll -lshlwapi -lshell32 -lole32 -luuid

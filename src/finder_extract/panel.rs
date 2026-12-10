@@ -1,5 +1,5 @@
 use super::{Activity, Cancellation, Result, extract};
-use crate::model::Problem;
+use crate::{localization, model::Problem};
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::{Retained, autoreleasepool},
@@ -59,7 +59,9 @@ impl Panel {
             NSBackingStoreType::Buffered,
             false,
         );
-        window.setTitle(&NSString::from_str("UniZip · 解压到当前文件夹"));
+        window.setTitle(&NSString::from_str(localization::text(
+            "UniZip · 解压到当前文件夹",
+        )));
         window.setFloatingPanel(true);
         window.setLevel(NSFloatingWindowLevel);
         window.setHidesOnDeactivate(false);
@@ -78,17 +80,21 @@ impl Panel {
             window.center();
         }
 
-        let filename = NSTextField::labelWithString(&NSString::from_str("正在读取压缩包…"), main);
+        let filename = NSTextField::labelWithString(
+            &NSString::from_str(localization::text("正在读取压缩包…")),
+            main,
+        );
         filename.setFrame(rect(16.0, 82.0, WIDTH - 32.0, 19.0));
         filename.setMaximumNumberOfLines(1);
         filename.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
-        let status = NSTextField::labelWithString(&NSString::from_str("正在准备"), main);
+        let status =
+            NSTextField::labelWithString(&NSString::from_str(localization::text("正在准备")), main);
         status.setFrame(rect(16.0, 55.0, WIDTH - 32.0, 19.0));
         let bar =
             NSProgressIndicator::initWithFrame(main.alloc(), rect(16.0, 36.0, WIDTH - 32.0, 12.0));
         bar.setIndeterminate(true);
         let button = NSButton::initWithFrame(main.alloc(), rect(WIDTH - 90.0, 6.0, 74.0, 26.0));
-        button.setTitle(&NSString::from_str("取消"));
+        button.setTitle(&NSString::from_str(localization::text("取消")));
         button.setBezelStyle(NSBezelStyle::Push);
         let cancel = main.alloc::<CancelButton>().set_ivars(Cell::new(false));
         let cancel: Retained<CancelButton> = unsafe { msg_send![super(cancel), init] };
@@ -125,11 +131,14 @@ impl Panel {
                 self.filename.setStringValue(&NSString::from_str(&title));
             }
             Activity::Progress(progress) => {
-                self.status.setStringValue(&NSString::from_str(&format!(
-                    "已处理 {} 个文件 · {:.1} MiB",
-                    progress.files,
-                    progress.bytes as f64 / 1_048_576.0,
-                )));
+                self.status
+                    .setStringValue(&NSString::from_str(&localization::format(
+                        "已处理 {0} 个文件 · {1} MiB",
+                        &[
+                            ("0", &progress.files.to_string()),
+                            ("1", &format!("{:.1}", progress.bytes as f64 / 1_048_576.0)),
+                        ],
+                    )));
             }
         }
     }
@@ -185,7 +194,7 @@ pub(super) fn run(paths: Vec<PathBuf>) -> Result<()> {
                     panel.button.setEnabled(false);
                     panel
                         .status
-                        .setStringValue(&NSString::from_str("正在取消…"));
+                        .setStringValue(&NSString::from_str(localization::text("正在取消…")));
                 }
                 let finished = autoreleasepool(|_| {
                     loop {
@@ -242,9 +251,11 @@ pub(super) fn run(paths: Vec<PathBuf>) -> Result<()> {
             if let Err(error) = &result {
                 let alert = NSAlert::new(main);
                 alert.setAlertStyle(NSAlertStyle::Warning);
-                alert.setMessageText(&NSString::from_str("部分或全部归档需要检查"));
-                alert.setInformativeText(&NSString::from_str(&error.message));
-                alert.addButtonWithTitle(&NSString::from_str("关闭"));
+                alert.setMessageText(&NSString::from_str(localization::text(
+                    "部分或全部归档需要检查",
+                )));
+                alert.setInformativeText(&NSString::from_str(localization::text(&error.message)));
+                alert.addButtonWithTitle(&NSString::from_str(localization::text("关闭")));
                 alert.window().setLevel(NSFloatingWindowLevel);
                 alert.runModal();
             }
@@ -260,12 +271,12 @@ fn prompt(main: MainThreadMarker, archive: &str, retry: bool) -> Option<Zeroizin
     } else {
         "此压缩包需要密码"
     };
-    alert.setMessageText(&NSString::from_str(heading));
+    alert.setMessageText(&NSString::from_str(localization::text(heading)));
     alert.setInformativeText(&NSString::from_str(archive));
-    alert.addButtonWithTitle(&NSString::from_str("解压"));
-    alert.addButtonWithTitle(&NSString::from_str("取消"));
+    alert.addButtonWithTitle(&NSString::from_str(localization::text("解压")));
+    alert.addButtonWithTitle(&NSString::from_str(localization::text("取消")));
     let field = NSSecureTextField::initWithFrame(main.alloc(), rect(0.0, 0.0, 260.0, 24.0));
-    field.setPlaceholderString(Some(&NSString::from_str("压缩包密码")));
+    field.setPlaceholderString(Some(&NSString::from_str(localization::text("压缩包密码"))));
     alert.setAccessoryView(Some(&field));
     alert.layout();
     let window = alert.window();

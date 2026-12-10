@@ -1,5 +1,6 @@
 use crate::{
     jobs::{self, Cancellation, Request},
+    localization,
     model::{self, EmbeddedTarget, Outcome, Problem, WorkerError},
     shell_integration,
     volumes::{MAX_INCOMING, batch_inputs},
@@ -100,6 +101,8 @@ async fn choose(
     file_name: Option<String>,
 ) -> Response<Vec<PathBuf>> {
     tauri::async_runtime::spawn_blocking(move || {
+        let locale = localization::preference(app.path().app_config_dir().ok().as_deref());
+        let tr = |source: &'static str| localization::text_for(&locale, source);
         let mut dialog = app.dialog().file();
         if window.label() == QUICK_CREATE {
             dialog = dialog.set_parent(&window);
@@ -109,49 +112,49 @@ async fn choose(
         }
         let paths = match kind.as_str() {
             "archive" => dialog
-                .set_title("打开压缩包")
+                .set_title(tr("打开压缩包"))
                 .blocking_pick_file()
                 .into_iter()
                 .collect(),
             "archive_batch" => dialog
-                .set_title("选择归档")
+                .set_title(tr("选择归档"))
                 .blocking_pick_files()
                 .unwrap_or_default(),
             "archive_folder" => dialog
-                .set_title("从文件夹添加归档")
+                .set_title(tr("从文件夹添加归档"))
                 .blocking_pick_folder()
                 .into_iter()
                 .collect(),
             "files" => dialog
-                .set_title("选择要压缩的文件")
+                .set_title(tr("选择要压缩的文件"))
                 .blocking_pick_files()
                 .unwrap_or_default(),
             "replacement" => dialog
-                .set_title("选择替换文件")
+                .set_title(tr("选择替换文件"))
                 .blocking_pick_file()
                 .into_iter()
                 .collect(),
             "embedded_carrier" | "embedded_archive" => dialog
-                .set_title(if kind == "embedded_carrier" {
+                .set_title(tr(if kind == "embedded_carrier" {
                     "选择载体文件"
                 } else {
                     "选择要嵌入的 ZIP"
-                })
+                }))
                 .blocking_pick_file()
                 .into_iter()
                 .collect(),
             "folders" => dialog
-                .set_title("选择文件夹")
+                .set_title(tr("选择文件夹"))
                 .blocking_pick_folders()
                 .unwrap_or_default(),
             #[cfg(windows)]
             "drag_staging" => dialog
-                .set_title("选择拖出暂存文件夹")
+                .set_title(tr("选择拖出暂存文件夹"))
                 .blocking_pick_folder()
                 .into_iter()
                 .collect(),
             "destination" => dialog
-                .set_title("选择输出位置")
+                .set_title(tr("选择输出位置"))
                 .blocking_pick_folder()
                 .into_iter()
                 .collect(),
@@ -160,13 +163,13 @@ async fn choose(
                     dialog = dialog.set_parent(&window);
                 }
                 dialog
-                    .set_title(if kind == "save_zip_comment" {
+                    .set_title(tr(if kind == "save_zip_comment" {
                         "保存 ZIP 注释副本"
                     } else {
                         "另存内嵌 ZIP"
-                    })
-                    .add_filter("ZIP 归档", &["zip"])
-                    .set_file_name(file_name.as_deref().unwrap_or("内嵌归档.zip"))
+                    }))
+                    .add_filter(tr("ZIP 归档"), &["zip"])
+                    .set_file_name(file_name.as_deref().unwrap_or_else(|| tr("内嵌归档.zip")))
                     .blocking_save_file()
                     .into_iter()
                     .collect()
@@ -210,11 +213,12 @@ fn export_report(
     directory: Option<&Path>,
     report: &str,
 ) -> Response<Option<PathBuf>> {
+    let language = localization::preference(app.path().app_config_dir().ok().as_deref());
     let mut dialog = app
         .dialog()
         .file()
-        .set_title(title)
-        .add_filter("文本文档", &["txt"])
+        .set_title(localization::text_for(&language, title))
+        .add_filter(localization::text_for(&language, "文本文档"), &["txt"])
         .set_file_name(name);
     if let Some(window) = app.get_webview_window("main") {
         dialog = dialog.set_parent(&window);
@@ -607,7 +611,10 @@ fn main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .iter()
         .find(|config| config.label == "main")
         .expect("UniZip main window config");
-    WebviewWindowBuilder::from_config(app, config)?.build()
+    let directory = app.path().app_config_dir().ok();
+    WebviewWindowBuilder::from_config(app, config)?
+        .initialization_script(localization::window_script(directory.as_deref()))
+        .build()
 }
 
 fn receive_args(app: &AppHandle, incoming: IncomingFiles) -> tauri::Result<()> {
@@ -623,9 +630,12 @@ fn receive_args(app: &AppHandle, incoming: IncomingFiles) -> tauri::Result<()> {
         let window = if let Some(window) = app.get_webview_window(QUICK_CREATE) {
             window
         } else {
+            let directory = app.path().app_config_dir().ok();
+            let language = localization::preference(directory.as_deref());
             WebviewWindowBuilder::new(app, QUICK_CREATE, WebviewUrl::default())
                 .initialization_script("window.__UNIZIP_QUICK_CREATE__ = true;")
-                .title("新建压缩包")
+                .initialization_script(localization::window_script(directory.as_deref()))
+                .title(localization::text_for(&language, "新建压缩包"))
                 .inner_size(620.0, 370.0)
                 .min_inner_size(CREATE_MIN_WIDTH, CREATE_MIN_HEIGHT)
                 .maximizable(false)
@@ -997,69 +1007,83 @@ async fn vault_remove(app: AppHandle, id: String) -> Response<Vec<Credential>> {
 fn desktop_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 
+    let language = localization::preference(app.path().app_config_dir().ok().as_deref());
+    let tr = |source: &'static str| localization::text_for(&language, source);
     let application = SubmenuBuilder::new(app, "UniZip")
-        .about_with_text("关于 UniZip", None)
+        .about_with_text(tr("关于 UniZip"), None)
         .separator()
-        .hide_with_text("隐藏 UniZip")
-        .hide_others_with_text("隐藏其他应用")
-        .show_all_with_text("显示全部")
+        .hide_with_text(tr("隐藏 UniZip"))
+        .hide_others_with_text(tr("隐藏其他应用"))
+        .show_all_with_text(tr("显示全部"))
         .separator()
-        .quit_with_text("退出 UniZip")
+        .quit_with_text(tr("退出 UniZip"))
         .build()?;
-    let file = SubmenuBuilder::new(app, "文件")
+    let file = SubmenuBuilder::new(app, tr("文件"))
         .items(&[
-            &MenuItemBuilder::with_id("unizip:new", "新建压缩包…")
+            &MenuItemBuilder::with_id("unizip:new", tr("新建压缩包…"))
                 .accelerator("CmdOrCtrl+N")
                 .build(app)?,
-            &MenuItemBuilder::with_id("unizip:create-embedded", "创建内嵌 ZIP…").build(app)?,
-            &MenuItemBuilder::with_id("unizip:open", "打开压缩包…")
+            &MenuItemBuilder::with_id("unizip:create-embedded", tr("创建内嵌 ZIP…")).build(app)?,
+            &MenuItemBuilder::with_id("unizip:open", tr("打开压缩包…"))
                 .accelerator("CmdOrCtrl+O")
                 .build(app)?,
-            &MenuItemBuilder::with_id("unizip:save-entry", "另存所选文件…")
+            &MenuItemBuilder::with_id("unizip:save-entry", tr("另存所选文件…"))
                 .accelerator("CmdOrCtrl+Shift+S")
                 .build(app)?,
-            &MenuItemBuilder::with_id("unizip:batch", "批量解压…")
+            &MenuItemBuilder::with_id("unizip:batch", tr("批量解压…"))
                 .accelerator("CmdOrCtrl+Shift+E")
                 .build(app)?,
-            &MenuItemBuilder::with_id("unizip:batch-test", "批量校验…").build(app)?,
+            &MenuItemBuilder::with_id("unizip:batch-test", tr("批量校验…")).build(app)?,
         ])
         .separator()
-        .close_window_with_text("关闭窗口")
+        .close_window_with_text(tr("关闭窗口"))
         .build()?;
-    let edit = SubmenuBuilder::new(app, "编辑")
-        .undo_with_text("撤销")
-        .redo_with_text("重做")
+    let edit = SubmenuBuilder::new(app, tr("编辑"))
+        .undo_with_text(tr("撤销"))
+        .redo_with_text(tr("重做"))
         .separator()
-        .cut_with_text("剪切")
-        .copy_with_text("复制")
-        .paste_with_text("粘贴")
-        .select_all_with_text("全选")
+        .cut_with_text(tr("剪切"))
+        .copy_with_text(tr("复制"))
+        .paste_with_text(tr("粘贴"))
+        .select_all_with_text(tr("全选"))
         .build()?;
-    let view = SubmenuBuilder::new(app, "视图")
-        .text("unizip:work", "压缩包")
-        .text("unizip:vault", "密码字典")
-        .text("unizip:info", "格式与安全")
+    let view = SubmenuBuilder::new(app, tr("视图"))
+        .text("unizip:work", tr("压缩包"))
+        .text("unizip:vault", tr("密码字典"))
+        .text("unizip:info", tr("格式与安全"))
         .separator()
         .item(
-            &MenuItemBuilder::with_id("unizip:properties", "归档属性")
+            &MenuItemBuilder::with_id("unizip:properties", tr("归档属性"))
                 .accelerator("CmdOrCtrl+I")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("unizip:search", "搜索归档内容")
+            &MenuItemBuilder::with_id("unizip:search", tr("搜索归档内容"))
                 .accelerator("CmdOrCtrl+F")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("unizip:select-entries", "按规则选择条目")
+            &MenuItemBuilder::with_id("unizip:select-entries", tr("按规则选择条目"))
                 .accelerator("CmdOrCtrl+Shift+F")
                 .build(app)?,
         )
-        .fullscreen_with_text("切换全屏")
+        .fullscreen_with_text(tr("切换全屏"))
         .build()?;
     MenuBuilder::new(app)
         .items(&[&application, &file, &edit, &view])
         .build()
+}
+
+#[tauri::command]
+fn set_interface_language(app: AppHandle, language: String) -> Response<()> {
+    let error = || issue("ui", "无法保存语言设置。");
+    let config = app.path().app_config_dir().map_err(|_| error())?;
+    localization::save_preference(&config, &language).map_err(|_| error())?;
+    #[cfg(target_os = "macos")]
+    if let Ok(menu) = desktop_menu(&app) {
+        let _ = app.set_menu(menu);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1331,6 +1355,7 @@ pub fn run() {
             vault_add,
             vault_remove,
             set_appearance,
+            set_interface_language,
             integration_status,
             set_integration,
             show_menu_package_properties,

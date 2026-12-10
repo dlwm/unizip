@@ -7,17 +7,17 @@ function archiveSizeSummary(listing) {
     ? volumes.reduce((total, [, file]) => total + file.stamp.size, 0) : listing.archive_bytes;
   const complete = listing.entries.every(entry => entry.kind === "directory" ||
     (entry.kind === "file" && Number.isSafeInteger(entry.size)));
-  const summary = size(packed) + " 归档 · " + size(listing.bytes) + (complete ? " 解压后" : " 已知文件大小");
+  const summary = size(packed) + t(" 归档 · ") + size(listing.bytes) + (complete ? t(" 解压后") : t(" 已知文件大小"));
   return summary + (complete ? archiveSizeChange(packed, listing.bytes) : "");
 }
 
 function archiveSizeChange(packed, original) {
   if (!original || !Number.isSafeInteger(packed)) return "";
   const difference = packed - original;
-  if (!difference) return " · 与原始大小相同";
+  if (!difference) return t(" · 与原始大小相同");
   const percent = Math.abs(difference) / original * 100;
-  const change = percent < 0.1 ? "不足 0.1%" : percent.toLocaleString(undefined, { maximumFractionDigits: 1 }) + "%";
-  return (difference > 0 ? " · 增大 " : " · 节省 ") + change;
+  const change = percent < 0.1 ? t("不足 0.1%") : percent.toLocaleString(unizipLocale, { maximumFractionDigits: 1 }) + "%";
+  return (difference > 0 ? t(" · 增大 ") : t(" · 节省 ")) + change;
 }
 
 function createPropertiesDialog() {
@@ -44,7 +44,7 @@ function createPropertiesDialog() {
     const result = $("properties-match");
     result.hidden = !expected || !value;
     result.dataset.mismatch = String(!matches);
-    result.textContent = !compatible ? "请输入 64 位十六进制校验值。" : matches ? "SHA-256 一致" : "SHA-256 不一致";
+    result.textContent = !compatible ? t("请输入 64 位十六进制校验值。") : matches ? t("SHA-256 一致") : t("SHA-256 不一致");
   }
 
   function showEditor(value) {
@@ -53,7 +53,7 @@ function createPropertiesDialog() {
     $("properties-comment").textContent = comment;
     $("properties-comment").hidden = editing || !comment;
     $("properties-edit-comment").hidden = editing || !editable;
-    $("properties-edit-comment").textContent = comment ? "编辑注释" : "添加注释";
+    $("properties-edit-comment").textContent = comment ? t("编辑注释") : t("添加注释");
     $("properties-comment-editor").hidden = !editing;
     $("properties-sha-section").hidden = editing;
     $("properties-inventory").hidden = editing;
@@ -93,7 +93,7 @@ function createPropertiesDialog() {
       $("properties-value").value = "";
       $("properties-digest").hidden = true;
     }
-    showProgress(digest ? "正在计算 SHA-256…" : "正在读取属性…", digest ? "取消计算" : "取消读取");
+    showProgress(digest ? t("正在计算 SHA-256…") : t("正在读取属性…"), digest ? t("取消计算") : t("取消读取"));
     try {
       const result = await perform({
         mode: "inspect",
@@ -131,17 +131,17 @@ function createPropertiesDialog() {
     error();
     setBusy(true);
     try {
-      const suggested = extractionName(context.source) + "-注释.zip";
+      const suggested = extractionName(context.source) + t("-注释.zip");
       const [path] = await pick("save_zip_comment", context.directory, suggested);
       if (!path) return;
       let name = basename(path);
       if (!name.toLowerCase().endsWith(".zip")) name += ".zip";
-      showProgress("正在保存 ZIP 注释副本…", "取消保存");
+      showProgress(t("正在保存 ZIP 注释副本…"), t("取消保存"));
       const result = await perform({
         mode: "rewrite_comment", source: context.source, stamp, comment: text,
         parent: dirname(path), name,
       });
-      status("ZIP 注释副本已保存", false, true, result.path);
+      status(t("ZIP 注释副本已保存"), false, true, result.path);
       dialog.close();
     } catch (problem) {
       if (problem?.code !== "cancelled") error(message(problem));
@@ -161,7 +161,7 @@ function createPropertiesDialog() {
         entries: context.entries, directory: context.directory,
       });
       if (path) {
-        status("归档目录已导出 · " + visibleText(basename(path)), false, true);
+        status(t("归档目录已导出 · ") + visibleText(basename(path)), false, true);
         dialog.close();
       }
     } catch (problem) {
@@ -172,14 +172,14 @@ function createPropertiesDialog() {
   }
 
   function canLeave() {
-    return !busy && (!editing || input.value === comment || window.confirm("放弃尚未保存的 ZIP 注释？"));
+    return !busy && (!editing || input.value === comment || window.confirm(t("放弃尚未保存的 ZIP 注释？")));
   }
 
   function open() {
     const { path: source, listing } = state;
     if (!source || !listing || state.work || state.opening || modalOpen()) return;
     const embedded = listing.embedded_target ?? null;
-    const format = listing.embedded_zip ? (listing.embedded_zip.zip64 ? "内嵌 ZIP64" : "内嵌 ZIP") : listing.format;
+    const format = listing.embedded_zip ? (listing.embedded_zip.zip64 ? t("内嵌 ZIP64") : t("内嵌 ZIP")) : listing.format;
     context = {
       source,
       directory: archiveDirectory(),
@@ -187,7 +187,7 @@ function createPropertiesDialog() {
       format,
       embedded,
       zip: Boolean(embedded) || /^zip\b/i.test(listing.format),
-      scope: embedded ? "内嵌范围 SHA-256" : "当前文件 SHA-256",
+      scope: embedded ? t("内嵌范围 SHA-256") : t("当前文件 SHA-256"),
     };
     stamp = null;
     error();
@@ -200,10 +200,10 @@ function createPropertiesDialog() {
       counts[entry.kind]++;
       if (entry.encrypted) counts.encrypted++;
     }
-    const labels = { file: "文件", directory: "显式文件夹", blocked: "拦截", encrypted: "加密" };
+    const labels = { file: t("文件"), directory: t("显式文件夹"), blocked: t("拦截"), encrypted: t("加密") };
     $("properties-counts").textContent = Object.entries(labels)
       .filter(([key]) => key === "file" || counts[key] > 0)
-      .map(([key, label]) => label + " " + counts[key].toLocaleString())
+      .map(([key, label]) => label + " " + counts[key].toLocaleString(unizipLocale))
       .join(" · ");
     comment = "";
     editable = false;
@@ -248,8 +248,8 @@ function createPropertiesDialog() {
   return {
     open,
     update(progress) {
-      if (digesting) $("properties-progress").textContent = "正在计算 SHA-256 · " + size(progress.bytes);
-      else if (editing && busy) $("properties-progress").textContent = "正在复制 ZIP · " + size(progress.bytes);
+      if (digesting) $("properties-progress").textContent = t("正在计算 SHA-256 · ") + size(progress.bytes);
+      else if (editing && busy) $("properties-progress").textContent = t("正在复制 ZIP · ") + size(progress.bytes);
     },
   };
 }

@@ -222,6 +222,11 @@ fn write(key: &RegKey, path: &str, name: &str, value: &str) -> io::Result<()> {
     key.create_subkey(path)?.0.set_value(name, &value)
 }
 
+fn archive_type_label(extension: &str) -> String {
+    let format = extension.to_ascii_uppercase();
+    crate::localization::format("{0} 压缩包", &[("0", &format)])
+}
+
 fn register(classes: &RegKey, binary: &Path) -> io::Result<()> {
     let open = command(binary, "");
     let extract = command(binary, "--extract-to ");
@@ -254,11 +259,12 @@ fn register(classes: &RegKey, binary: &Path) -> io::Result<()> {
     let types = classes.create_subkey(format!(r"{APP}\SupportedTypes"))?.0;
     let user = root();
     write(&user, CAPABILITIES, "ApplicationName", "UniZip")?;
+    let translate = crate::localization::text;
     write(
         &user,
         CAPABILITIES,
         "ApplicationDescription",
-        "UniZip 压缩包管理器",
+        translate("UniZip 压缩包管理器"),
     )?;
     write(&user, CAPABILITIES, "ApplicationIcon", &icon)?;
     let associations = user
@@ -267,12 +273,7 @@ fn register(classes: &RegKey, binary: &Path) -> io::Result<()> {
     for ext in EXTENSIONS.split_whitespace() {
         let format = &ext[1..];
         let prog_id = format!("{PROG_ID}.{format}");
-        write(
-            classes,
-            &prog_id,
-            "",
-            &format!("{} 压缩包", format.to_ascii_uppercase()),
-        )?;
+        write(classes, &prog_id, "", &archive_type_label(format))?;
         write(
             classes,
             &format!(r"{prog_id}\DefaultIcon"),
@@ -302,7 +303,7 @@ fn register(classes: &RegKey, binary: &Path) -> io::Result<()> {
             ("Extract", "解压到…", &extract),
         ] {
             let path = format!(r"SystemFileAssociations\{ext}\shell\UniZip.{verb}");
-            write(classes, &path, "MUIVerb", label)?;
+            write(classes, &path, "MUIVerb", translate(label))?;
             write(classes, &path, "Icon", &icon)?;
             write(classes, &format!(r"{path}\command"), "", action)?;
         }
@@ -408,8 +409,48 @@ fn save_decision(enabled: bool) -> io::Result<()> {
         .set_value("Enabled", &u32::from(enabled))
 }
 
+const INSTALL_TITLE: &str = "UniZip · 右键菜单";
+const INSTALL_QUESTION: &str = "要在 Windows 文件资源管理器的右键菜单中添加 UniZip 命令吗？可通过菜单打开或解压归档。Windows 11 还支持压缩选中的文件和文件夹。\n\n以后可以在 UniZip「设置 → 右键菜单」打开或关闭这些命令。现有默认应用保持不变。";
+const INSTALL_FAILED: &str = "无法更新右键菜单。请前往 UniZip「设置 → 右键菜单」查看详情。如果测试版提示证书不受信任，可在该处打开随附证书，按 Windows 向导完成安装后重试。";
+
+fn prompt_install() -> io::Result<()> {
+    use ::windows::{
+        Win32::UI::WindowsAndMessaging::{
+            IDNO, IDYES, MB_DEFBUTTON2, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_RIGHT,
+            MB_RTLREADING, MB_SETFOREGROUND, MB_TASKMODAL, MB_YESNO, MessageBoxW,
+        },
+        core::HSTRING,
+    };
+
+    let language = crate::localization::system_language();
+    let title = HSTRING::from(crate::localization::text_for(language, INSTALL_TITLE));
+    let show = |message, flags| {
+        let text = HSTRING::from(crate::localization::text_for(language, message));
+        let flags = if language == "ar" {
+            flags | MB_RIGHT | MB_RTLREADING
+        } else {
+            flags
+        };
+        unsafe { MessageBoxW(None, &text, &title, flags | MB_SETFOREGROUND | MB_TASKMODAL) }
+    };
+    let result = (|| match decision()? {
+        Some(1) => installer_command("silent-install"),
+        Some(_) => Ok(()),
+        None => match show(INSTALL_QUESTION, MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) {
+            IDYES => set(true).map(|_| ()),
+            IDNO => installer_command("skip-install"),
+            _ => Err(io::Error::last_os_error()),
+        },
+    })();
+    if result.is_err() {
+        show(INSTALL_FAILED, MB_OK | MB_ICONWARNING);
+    }
+    result
+}
+
 pub fn installer_command(action: &str) -> io::Result<()> {
     match action {
+        "interactive-install" => prompt_install(),
         "enable" => set(true).map(|_| ()),
         "disable" => set(false).map(|_| ()),
         "skip-install" => {

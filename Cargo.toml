@@ -2,6 +2,7 @@
 name = "unizip"
 version = "1.2.2"
 edition = "2024"
+license = "MIT"
 
 [features]
 default = ["desktop"]
@@ -32,6 +33,7 @@ objc2-foundation = { version = "0.3.2", optional = true, default-features = fals
 [target.'cfg(windows)'.dependencies]
 dunce = { version = "1", optional = true }
 windows = { version = "0.62.2", features = [
+    "Win32_Globalization",
     "Win32_Storage_EnhancedStorage",
     "Win32_Storage_Packaging_Appx",
     "Win32_System_Com",

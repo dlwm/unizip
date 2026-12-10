@@ -1,10 +1,12 @@
-# 解压安全
+# Extraction safety
 
-UniZip 在独立进程中读取归档。解压前检查条目路径，拦截绝对路径、越出目标目录的路径、链接和特殊文件。数据先写入暂存目录，校验通过后才发布到目标位置。合并到已有目录时，按用户选择的同名处理方式写入。
+[简体中文](docs/security.zh-CN.md) · [README](README.md)
 
-- 每个归档最多 100,000 项，单文件最多 32 GiB，单次解压最多输出 128 GiB。
-- 校验使用归档格式提供的 CRC 或哈希。传统 TAR 只校验文件头。
-- macOS 为输出添加隔离属性。Windows 在支持备用数据流的目标卷上写入来源标记。Windows 解码进程仍使用当前用户的文件和网络权限。
-- 取消或校验失败会清理本次暂存数据。断电或强制退出可能留下以 `.unizip-` 开头的临时目录。
+UniZip reads archives in a separate process. It checks entry paths before extraction and blocks absolute paths, paths that escape the destination, links, and special files. It writes data to a staging directory and publishes it after verification. When merging into an existing folder, it follows the conflict policy you select.
 
-引擎构建脚本固定上游版本和源码摘要。更新引擎时应重新检查本地补丁，并运行归档冒烟测试。[源码构建与测试](docs/build.md)
+- Each archive can contain up to 100,000 entries. The limits are 32 GiB per file and 128 GiB of output per extraction.
+- Verification uses the checksums or hashes offered by the archive format. Traditional TAR provides header checksums only.
+- On macOS, UniZip adds the quarantine attribute to extracted files. On Windows volumes that support alternate data streams, it adds a Mark of the Web. The Windows decoder process runs with the current user's file and network access.
+- Cancelling a task or failing verification clears the files staged for that task. A power loss or forced exit can leave temporary directories with names starting with `.unizip-`.
+
+The engine build script pins upstream versions and verifies source checksums. When updating an engine, review the local patches and rerun the smoke tests. [Build and test from source](docs/build.md)

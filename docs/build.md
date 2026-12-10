@@ -1,10 +1,12 @@
-# 从源码构建
+# Build UniZip from source
 
-以下命令均从仓库根目录执行。UniZip 使用 Rust 和 Tauri，前端位于 `ui/`，原生接口位于 `native/`，系统集成资源位于 `packaging/`。
+[简体中文](build.zh-CN.md) · [README](../README.md)
+
+Run the commands below from the repository root. The desktop app uses Rust and Tauri. The interface is in `ui/`, native bindings are in `native/`, and system integration resources are in `packaging/`.
 
 ## macOS
 
-安装 Rust、Xcode Command Line Tools、Python 3 和构建工具，然后生成当前 Mac 架构的应用与 DMG。
+Install Rust, the Xcode Command Line Tools, and Python 3. These commands build the app and DMG for the current Mac architecture.
 
 ```sh
 brew install cmake ninja xz zstd lz4 sevenzip
@@ -12,42 +14,51 @@ scripts/prepare-engines.sh
 scripts/package-macos.sh
 ```
 
-成品位于 `dist/`。首次构建会下载并校验压缩引擎源码，后续构建复用 `.engine/`。
+Builds are written to `dist/`. The first build downloads and checks the archive engine sources. Later builds reuse `.engine/`.
 
 ## Windows
 
-在 Mac 上交叉构建 x64 安装器，需要已启动的 Docker Desktop、Rust、Node.js、Python 3，以及 Homebrew 的 `llvm`、`lld`、`nsis` 和 `sevenzip`。
+To cross-build the x64 installer on a Mac, start Docker Desktop. Install Rust, Node.js, Python 3, and the Homebrew packages `llvm`, `lld`, `nsis`, and `sevenzip`.
 
 ```sh
 bash scripts/package-windows-cross.sh
 ```
 
-输出位于 `dist/windows-x64/`。已安装 xbuild 时，也可以运行 `xbuild package . --target windows`。macOS 对应的目标是 `macos`。
+The installer is written to `dist/windows-x64/`. If you have xbuild, you can also run `xbuild package . --target windows`. The corresponding macOS target is `macos`.
 
-在 Windows 上原生构建时，使用 Visual Studio Developer PowerShell、Rust、CMake、Python 3、Node.js、7-Zip 和 vcpkg。以下命令用于 x64。
+To build on Windows, use Visual Studio Developer PowerShell, Rust, CMake, Python 3, Node.js, 7-Zip, and vcpkg.
 
 ```powershell
 & "$env:VCPKG_ROOT/vcpkg.exe" install --triplet x64-windows-static-md zlib bzip2 liblzma zstd lz4 libxml2
 ./scripts/package-windows.ps1 -VcpkgRoot $env:VCPKG_ROOT
 ```
 
-安装器位于 `target/release/bundle/nsis/`。Windows 11 菜单使用随包签名的 MSIX。测试证书可在「设置 → 右键菜单」中查看。扩展和公钥证书位于 `packaging/windows/`，是安装器的构建输入。
+The installer is written to `target/release/bundle/nsis/`. The Windows 11 context menu uses the signed MSIX included in the installer. The extension and its public certificate are under `packaging/windows/`.
 
 ## Linux
 
-使用 Docker Buildx 构建 Debian 软件包。镜像构建期间会安装成品并运行冒烟测试。
+Use Docker Buildx to build the Debian package. The build installs the package and runs a smoke test in the image.
 
 ```sh
 docker buildx build --platform linux/amd64 --target artifact --output type=local,dest=dist/linux .
 ```
 
-ARM64 使用 `--platform linux/arm64`。
+For ARM64, use `--platform linux/arm64`.
 
-## 测试
+## Tests
 
-准备引擎后运行 Rust 测试。macOS 上可再用打包后的应用检查创建、列出、校验和解压流程。
+After preparing the engines, run the Rust tests. On macOS, the smoke test uses the packaged app to create, list, test, and extract archives.
 
 ```sh
 cargo test --locked
 python3 tests/smoke.py dist/UniZip.app/Contents/MacOS/unizip
+node tests/locales.mjs
 ```
+
+## Translations
+
+The app and native dialogs share `ui/locales/catalog.js`. English is the fallback for entries missing in another translation. Simplified Chinese is the source locale. Wrap new dynamic interface text in `t()` and keep placeholders such as `{0}` intact in each translation. Add the English entry when introducing new interface text. For native dialogs, use `localization::text_for()` or `localization::text()`. Readme translations are in `docs/readme/`.
+
+The context-menu consent shown by NSIS and MSI uses the Windows display language. Finder Quick Actions use the macOS language. UniZip writes each translated title to the workflow's `ServicesMenu.strings` while keeping its original name and service key, so existing registrations can be updated in place.
+
+To check the interface, select a language under **Settings → Appearance → Language** and open an archive with a non-ASCII filename. Also check a narrow window and the right-to-left layout when changing Arabic strings.

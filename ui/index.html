@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>UniZip</title>
   <link rel="stylesheet" href="style.css">
+  <script src="locales/catalog.js" defer></script>
+  <script src="i18n.js" defer></script>
   <script src="batch.js" defer></script>
   <script src="quick-extract.js" defer></script>
   <script src="properties.js" defer></script>
@@ -167,10 +169,17 @@
           <header class="panel-heading"><h1>设置</h1></header>
           <section class="facts">
             <h2>外观</h2>
+            <label class="settings-field" for="language">
+              界面语言
+              <select id="language" aria-describedby="language-error">
+                <option value="system">跟随系统</option>
+              </select>
+            </label>
+            <p id="language-error" class="error-copy" role="alert" hidden></p>
             <label class="settings-field" for="appearance">
               窗口配色
               <select id="appearance">
-                <option value="system">跟随系统</option>
+                <option value="system">跟随系统外观</option>
                 <option value="light">浅色 · 原生蓝</option>
                 <option value="pine">暖白 · 松绿</option>
                 <option value="dark">深色 · 石墨琥珀</option>

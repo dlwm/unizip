@@ -23,16 +23,16 @@ function createQuickExtractDialog() {
     const { parent, paths, remaining } = job;
     const first = paths[0];
     const folder = parent;
-    $("quick-extract-name").textContent = paths.length === 1 ? visibleText(basename(first)) : paths.length + " 个压缩包";
+    $("quick-extract-name").textContent = paths.length === 1 ? visibleText(basename(first)) : paths.length + t(" 个压缩包");
     $("quick-extract-name").title = paths.map(visibleText).join("\n");
-    $("quick-extract-folder").textContent = folder ? visibleText(folder) : "请选择文件夹";
+    $("quick-extract-folder").textContent = folder ? visibleText(folder) : t("请选择文件夹");
     $("quick-extract-folder").title = folder ? visibleText(folder) : "";
     $("quick-extract-pick").hidden = !remaining.length;
     $("quick-extract-pick").disabled = running || picking;
     $("quick-extract-options").disabled = running || picking;
     $("quick-extract-start").hidden = running || !remaining.length || paths.length > 64;
     $("quick-extract-start").disabled = picking || !parent;
-    $("quick-extract-start").textContent = remaining.length < paths.length || job.attempted ? "重试" : "开始解压";
+    $("quick-extract-start").textContent = remaining.length < paths.length || job.attempted ? t("重试") : t("开始解压");
     $("quick-extract-cancel").hidden = !running;
     $("quick-extract-close").disabled = running || picking;
     $("quick-extract-reveal").hidden = running || !output;
@@ -61,8 +61,8 @@ function createQuickExtractDialog() {
     if (!running || phase === "finished") return;
     const prefix = job.remaining.length > 1 ? (index + 1) + "/" + job.remaining.length + " · " : "";
     $("quick-extract-progress").textContent = prefix + (progress
-      ? "正在解压 · " + progress.files.toLocaleString() + " 个文件 · " + size(progress.bytes)
-      : "正在解压…");
+      ? t("正在解压 · ") + progress.files.toLocaleString(unizipLocale) + t(" 个文件 · ") + size(progress.bytes)
+      : t("正在解压…"));
   }
 
   async function run() {
@@ -73,7 +73,7 @@ function createQuickExtractDialog() {
     running = true;
     job.attempted = true;
     $("quick-extract-cancel").disabled = false;
-    $("quick-extract-progress").textContent = "正在解压…";
+    $("quick-extract-progress").textContent = t("正在解压…");
     render();
     const entered = password.value;
     password.value = "";
@@ -94,16 +94,16 @@ function createQuickExtractDialog() {
       const skipped = all.reduce((sum, item) => sum + (item.skipped || 0), 0);
       output = all.findLast(item => item.path)?.path ?? null;
       if (output) rememberDestination(output);
-      const line = job.remaining.length === 0 ? "解压完成" : completed ? "部分完成" : "解压未完成";
-      const detail = files ? line + " · " + files.toLocaleString() + " 个文件" : line;
-      const resultText = detail + (skipped ? " · 跳过 " + skipped.toLocaleString() + " 项" : "")
+      const line = job.remaining.length === 0 ? t("解压完成") : completed ? t("部分完成") : t("解压未完成");
+      const detail = files ? line + " · " + files.toLocaleString(unizipLocale) + t(" 个文件") : line;
+      const resultText = detail + (skipped ? t(" · 跳过 ") + skipped.toLocaleString(unizipLocale) + t(" 项") : "")
         + downloadMarkNote({ source_mark_unavailable: all.some(item => item.source_mark_unavailable) });
       $("quick-extract-progress").textContent = resultText;
       status(resultText, job.remaining.length > 0, Boolean(output));
       if (job.remaining.length) {
         feedback(job.remaining.map(path => {
           const failed = job.results.get(path);
-          const reason = failed?.status === "cancelled" ? "已取消" : message(failed?.error);
+          const reason = failed?.status === "cancelled" ? t("已取消") : message(failed?.error);
           return job.paths.length === 1 ? reason : visibleText(basename(path)) + " · " + reason;
         }).join("\n"));
         if (job.remaining.some(path => job.results.get(path)?.error?.code === "password")) {
@@ -112,7 +112,7 @@ function createQuickExtractDialog() {
       }
     } catch (error) {
       feedback(message(error));
-      $("quick-extract-progress").textContent = "解压未完成";
+      $("quick-extract-progress").textContent = t("解压未完成");
       status(message(error), true);
     } finally {
       running = false;
@@ -142,7 +142,7 @@ function createQuickExtractDialog() {
     try {
       const choices = await native("vault_list");
       if (!dialog.open || job !== current || !choices.length) return;
-      credential.replaceChildren(new Option("不选用", ""), ...choices.map(({ id, label }) => new Option(visibleText(label), id)));
+      credential.replaceChildren(new Option(t("不选用"), ""), ...choices.map(({ id, label }) => new Option(visibleText(label), id)));
       $("quick-extract-credential-label").hidden = false;
     } catch {
       current.loadedCredentials = false;
@@ -161,11 +161,11 @@ function createQuickExtractDialog() {
     form.reset();
     advanced.open = false;
     encoding.value = "auto";
-    credential.replaceChildren(new Option("不选用", ""));
+    credential.replaceChildren(new Option(t("不选用"), ""));
     $("quick-extract-credential-label").hidden = true;
-    $("quick-extract-title").textContent = "解压到…";
+    $("quick-extract-title").textContent = t("解压到…");
     $("quick-extract-progress").textContent = "";
-    feedback(paths.length > 64 ? "一次最多解压 64 个压缩包，请分批选择。" : "");
+    feedback(paths.length > 64 ? t("一次最多解压 64 个压缩包，请分批选择。") : "");
     render();
     dialog.showModal();
     if (paths.length > 64) return;

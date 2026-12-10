@@ -1,5 +1,8 @@
 use super::{Activity, Cancellation, PathBuf, Result, extract, visible};
-use crate::model::{Problem, Progress};
+use crate::{
+    localization,
+    model::{Problem, Progress},
+};
 use std::{
     cell::{Cell, RefCell},
     ffi::OsString,
@@ -45,9 +48,17 @@ fn size(bytes: u64) -> String {
 
 fn duration(seconds: u64) -> String {
     match seconds {
-        0..=59 => format!("约 {} 秒", seconds.max(1)),
-        60..=3599 => format!("约 {} 分钟", seconds.div_ceil(60)),
-        _ => format!("约 {} 小时 {} 分钟", seconds / 3600, seconds % 3600 / 60),
+        0..=59 => localization::format("约 {0} 秒", &[("0", &seconds.max(1).to_string())]),
+        60..=3599 => {
+            localization::format("约 {0} 分钟", &[("0", &seconds.div_ceil(60).to_string())])
+        }
+        _ => localization::format(
+            "约 {0} 小时 {1} 分钟",
+            &[
+                ("0", &(seconds / 3600).to_string()),
+                ("1", &(seconds % 3600 / 60).to_string()),
+            ],
+        ),
     }
 }
 
@@ -80,7 +91,7 @@ struct Display {
 impl Default for Display {
     fn default() -> Self {
         Self {
-            archive: "正在读取压缩包…".into(),
+            archive: localization::text("正在读取压缩包…").into(),
             source: String::new(),
             destination: String::new(),
             progress: None,
@@ -115,7 +126,7 @@ impl Display {
 
     fn draw(&mut self, window: HWND) {
         let mut percent = None;
-        let mut summary = "正在读取归档目录…".to_owned();
+        let mut summary = localization::text("正在读取归档目录…").to_owned();
         let mut current = String::new();
         let mut eta = None;
         let mut finalizing = false;
@@ -127,20 +138,31 @@ impl Display {
                 self.sample = Instant::now();
                 self.sample_bytes = progress.bytes;
             }
-            let remaining_items = progress
-                .total_items
-                .map(|total| format!("剩余 {} 项", total.saturating_sub(progress.files)));
+            let remaining_items = progress.total_items.map(|total| {
+                localization::format(
+                    "剩余 {0} 项",
+                    &[("0", &total.saturating_sub(progress.files).to_string())],
+                )
+            });
             if let Some(total) = progress.total_bytes {
                 let left = total.saturating_sub(progress.bytes);
                 let remaining = remaining_items.map_or_else(
-                    || format!("剩余 {}", size(left)),
-                    |items| format!("{items}（{}）", size(left)),
+                    || localization::format("剩余 {0}", &[("0", &size(left))]),
+                    |items| format!("{items} ({})", size(left)),
                 );
                 let overall = progress.total_items.map_or_else(
                     || size(total),
-                    |items| format!("{items} 项（{}）", size(total)),
+                    |items| {
+                        localization::format(
+                            "{items} 项（{0}）",
+                            &[("items", &items.to_string()), ("0", &size(total))],
+                        )
+                    },
                 );
-                summary = format!("{remaining}   ·   共 {overall}");
+                summary = localization::format(
+                    "{remaining}   ·   共 {overall}",
+                    &[("remaining", &remaining), ("overall", &overall)],
+                );
                 percent = if total > 0 {
                     Some((progress.bytes.min(total) * 100 / total) as usize)
                 } else {
@@ -155,15 +177,17 @@ impl Display {
                         .is_none_or(|total| progress.files >= total)
                 {
                     finalizing = true;
-                    current = "正在整理文件…".into();
+                    current = localization::text("正在整理文件…").into();
                 } else if let Some(rate) = self.speed.filter(|r| *r >= 1.0) {
                     eta = Some(duration((left as f64 / rate).ceil() as u64));
                 }
             } else {
-                summary = format!(
-                    "已解压 {}  ·  已完成 {} 个文件",
-                    size(progress.bytes),
-                    progress.files
+                summary = localization::format(
+                    "已解压 {0}  ·  已完成 {1} 个文件",
+                    &[
+                        ("0", &size(progress.bytes)),
+                        ("1", &progress.files.to_string()),
+                    ],
                 );
                 if let Some(remaining) = remaining_items {
                     summary.push_str(&format!("  ·  {remaining}"));
@@ -175,21 +199,29 @@ impl Display {
                     .rsplit(['/', '\\'])
                     .next()
                     .unwrap_or(&progress.path);
-                current = format!("当前文件　{}", compact_label(filename, 36));
+                current =
+                    localization::format("当前文件　{0}", &[("0", &compact_label(filename, 36))]);
             }
         }
         let title = percent.map_or_else(
-            || "正在解压".to_owned(),
-            |percent| format!("正在解压   {percent}%"),
+            || localization::text("正在解压").to_owned(),
+            |percent| {
+                localization::format(
+                    "正在解压   {percent}%",
+                    &[("percent", &percent.to_string())],
+                )
+            },
         );
         let speed = self.speed.map_or_else(
-            || "正在测量速度".to_owned(),
-            |rate| format!("{}/秒", size(rate as u64)),
+            || localization::text("正在测量速度").to_owned(),
+            |rate| localization::format("{0}/秒", &[("0", &size(rate as u64))]),
         );
         let time = match (&self.progress, eta) {
-            (_, Some(time)) => format!("还需{time}"),
-            (Some(progress), _) if progress.total_bytes.is_some() => "正在估算剩余时间".into(),
-            (Some(_), _) => "剩余时间未知".into(),
+            (_, Some(time)) => localization::format("还需{time}", &[("time", &time)]),
+            (Some(progress), _) if progress.total_bytes.is_some() => {
+                localization::text("正在估算剩余时间").into()
+            }
+            (Some(_), _) => localization::text("剩余时间未知").into(),
             _ => String::new(),
         };
         let mut content = format!("{}\n\n{summary}", compact_label(&self.archive, 44));
@@ -200,11 +232,11 @@ impl Display {
             content.push_str(&format!("\n\n{current}"));
         }
         let details = if self.source.is_empty() {
-            "正在读取路径…".to_owned()
+            localization::text("正在读取路径…").to_owned()
         } else {
-            format!(
-                "来源\n{}\n\n目标文件夹（同名时自动编号）\n{}",
-                self.source, self.destination
+            localization::format(
+                "来源\n{0}\n\n目标文件夹（同名时自动编号）\n{1}",
+                &[("0", &self.source), ("1", &self.destination)],
             )
         };
         update_text(window, TDE_MAIN_INSTRUCTION, &mut self.last_title, title);
@@ -370,7 +402,7 @@ unsafe extern "system" fn callback(
             window,
             TDM_SET_ELEMENT_TEXT,
             TDE_MAIN_INSTRUCTION.0 as usize,
-            w!("正在取消…").as_ptr() as isize,
+            HSTRING::from(localization::text("正在取消…")).as_ptr() as isize,
         );
         return S_FALSE;
     }
@@ -424,20 +456,31 @@ pub(super) fn run(paths: Vec<PathBuf>) -> Result<()> {
         display: RefCell::default(),
         finished: Cell::new(false),
     };
+    let window_title = HSTRING::from(localization::text("UniZip · 解压到当前文件夹"));
+    let instruction = HSTRING::from(localization::text("正在解压"));
+    let initial_content = HSTRING::from(localization::text("正在准备文件…"));
+    let details = HSTRING::from(localization::text("正在读取归档信息…"));
+    let hide_paths = HSTRING::from(localization::text("隐藏路径"));
+    let show_paths = HSTRING::from(localization::text("查看路径"));
     let config = TASKDIALOGCONFIG {
         cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
         dwFlags: TDF_SHOW_PROGRESS_BAR
             | TDF_CALLBACK_TIMER
             | TDF_ALLOW_DIALOG_CANCELLATION
             | TDF_CAN_BE_MINIMIZED
-            | TDF_EXPAND_FOOTER_AREA,
+            | TDF_EXPAND_FOOTER_AREA
+            | if localization::shell_language() == "ar" {
+                TDF_RTL_LAYOUT
+            } else {
+                TASKDIALOG_FLAGS::default()
+            },
         dwCommonButtons: TDCBF_CANCEL_BUTTON,
-        pszWindowTitle: w!("UniZip · 解压到当前文件夹"),
-        pszMainInstruction: w!("正在解压"),
-        pszContent: w!("正在准备文件…"),
-        pszExpandedInformation: w!("正在读取归档信息…"),
-        pszExpandedControlText: w!("隐藏路径"),
-        pszCollapsedControlText: w!("查看路径"),
+        pszWindowTitle: PCWSTR(window_title.as_ptr()),
+        pszMainInstruction: PCWSTR(instruction.as_ptr()),
+        pszContent: PCWSTR(initial_content.as_ptr()),
+        pszExpandedInformation: PCWSTR(details.as_ptr()),
+        pszExpandedControlText: PCWSTR(hide_paths.as_ptr()),
+        pszCollapsedControlText: PCWSTR(show_paths.as_ptr()),
         pfCallback: Some(callback),
         lpCallbackData: (&raw const dialog) as isize,
         cxWidth: 260,
@@ -459,7 +502,10 @@ pub(super) fn run(paths: Vec<PathBuf>) -> Result<()> {
         .unwrap_or_else(|_| Err(Problem::new("worker", "解压进程提前退出。").into()))
         .and_then(|()| shown.map_err(|_| Problem::new("ui", "无法打开解压进度窗口。").into()));
     if let Err(error) = &result {
-        let text = format!("{}\n可通过「解压到…」输入密码或调整选项。", error.message);
+        let text = localization::format(
+            "{0}\n可通过「解压到…」输入密码或调整选项。",
+            &[("0", localization::text(&error.message))],
+        );
         unsafe {
             MessageBoxW(
                 None,

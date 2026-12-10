@@ -48,7 +48,7 @@ function createSelectionTools() {
   function changeByMask(event) {
     event.preventDefault();
     const lines = mask.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-    if (!lines.length || lines.length > 8) return error("请填写 1 至 8 条匹配规则，每行一条。");
+    if (!lines.length || lines.length > 8) return error(t("请填写 1 至 8 条匹配规则，每行一条。"));
     const patterns = lines.map(line => {
       const rule = normalized(line.replaceAll("\\", "/"));
       return { pattern: Array.from(rule), path: rule.includes("/") };
@@ -70,10 +70,10 @@ function createSelectionTools() {
         setSelected([entry], selected);
       }
     }
-    if (!found) return error("没有匹配的文件。检查规则或切换到整个归档。");
+    if (!found) return error(t("没有匹配的文件。检查规则或切换到整个归档。"));
     refreshSelection();
     dialog.close();
-    status((selected ? "已选中 " : "已取消选择 ") + changed.toLocaleString() + " 个文件");
+    status((selected ? t("已选中 ") : t("已取消选择 ")) + changed.toLocaleString(unizipLocale) + t(" 个文件"));
   }
 
   function listTargets() {

@@ -58,7 +58,7 @@ function createCompressionPresets() {
       data = next;
       return true;
     } catch {
-      showError("无法保存压缩预设。请检查 UniZip 的本地数据存储后重试。");
+      showError(t("无法保存压缩预设。请检查 UniZip 的本地数据存储后重试。"));
       return false;
     }
   }
@@ -73,8 +73,8 @@ function createCompressionPresets() {
   }
 
   function render() {
-    names.replaceChildren(new Option("自定义", ""), new Option("源码交付（内置）", "delivery"), ...data.profiles.map(row => {
-      const label = visibleText(row.name) + (row.name === data.defaultName ? "（默认）" : "");
+    names.replaceChildren(new Option(t("自定义"), ""), new Option(t("源码交付（内置）"), "delivery"), ...data.profiles.map(row => {
+      const label = visibleText(row.name) + (row.name === data.defaultName ? t("（默认）") : "");
       return new Option(label, "user:" + row.name);
     }));
     names.value = active === builtIn ? "delivery" : active ? "user:" + active : "";
@@ -84,12 +84,12 @@ function createCompressionPresets() {
   function refresh() {
     const options = current()?.options;
     if (!options) {
-      edit.textContent = "保存预设…";
+      edit.textContent = t("保存预设…");
       return;
     }
     const draft = compressionOptions();
     const changed = Object.keys(options).some(field => options[field] !== draft[field]);
-    edit.textContent = changed ? "保存修改…" : "管理预设…";
+    edit.textContent = changed ? t("保存修改…") : t("管理预设…");
   }
 
   function setSourceDelivery(enabled) {
@@ -127,7 +127,7 @@ function createCompressionPresets() {
   edit.addEventListener("click", () => {
     if (!$("volume-size").reportValidity()) return;
     const selected = current();
-    $("preset-editor-title").textContent = selected ? "编辑压缩预设" : "保存压缩预设";
+    $("preset-editor-title").textContent = selected ? t("编辑压缩预设") : t("保存压缩预设");
     title.value = selected?.name ?? "";
     $("preset-default").checked = Boolean(selected && active === data.defaultName);
     remove.hidden = copy.hidden = !selected;
@@ -140,8 +140,8 @@ function createCompressionPresets() {
     const selected = current();
     if (!selected) return;
     copying = true;
-    $("preset-editor-title").textContent = "另存压缩预设";
-    title.value = selected.name.slice(0, 57) + " 副本";
+    $("preset-editor-title").textContent = t("另存压缩预设");
+    title.value = selected.name.slice(0, 57) + t(" 副本");
     $("preset-default").checked = false;
     remove.hidden = copy.hidden = true;
     showError();
@@ -151,13 +151,13 @@ function createCompressionPresets() {
   function saveEditor() {
     const name = title.value.trim();
     const previous = copying ? null : current();
-    if (!validName(name)) return showError("请输入 1 到 60 个字符的预设名称。");
+    if (!validName(name)) return showError(t("请输入 1 到 60 个字符的预设名称。"));
     if (data.profiles.some(row => row !== previous && key(row.name) === key(name))) {
-      return showError("已有同名预设。");
+      return showError(t("已有同名预设。"));
     }
-    if (!previous && data.profiles.length >= limit) return showError("最多可保存 24 个预设。");
+    if (!previous && data.profiles.length >= limit) return showError(t("最多可保存 24 个预设。"));
     const options = compressionOptions();
-    if (!validOptions(options)) return showError("压缩选项无效，请返回检查分卷大小。");
+    if (!validOptions(options)) return showError(t("压缩选项无效，请返回检查分卷大小。"));
     const entry = { name, options };
     const profiles = previous
       ? data.profiles.map(row => row === previous ? entry : row)
@@ -170,7 +170,7 @@ function createCompressionPresets() {
   }
 
   remove.addEventListener("click", () => {
-    if (!current() || !window.confirm("删除这个压缩预设？")) return;
+    if (!current() || !window.confirm(t("删除这个压缩预设？"))) return;
     const profiles = data.profiles.filter(row => row.name !== active);
     const defaultName = data.defaultName === active ? "" : data.defaultName;
     if (!save({ profiles, defaultName })) return;

@@ -1,5 +1,5 @@
 use super::{Status, managed_text};
-use crate::paths;
+use crate::{localization, paths};
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
@@ -73,6 +73,46 @@ impl Action {
             .is_some_and(|text| text == info || text == legacy_info))
     }
 
+    fn localized_menu_items(&self) -> impl Iterator<Item = (&'static str, String)> + '_ {
+        localization::supported_languages().map(|language| {
+            let directory = match language {
+                "zh-CN" => "zh-Hans",
+                "zh-TW" => "zh-Hant",
+                name => name,
+            };
+            let label = localization::text_for(language, self.title);
+            // Keep the default title as the system's lookup key. Changing it or
+            // renaming the bundle would change the service the user enabled.
+            (directory, format!("{:?} = {:?};\n", self.title, label))
+        })
+    }
+
+    fn has_current_menu_items(&self, contents: &Path) -> io::Result<bool> {
+        let resources = contents.join("Resources");
+        if !is_directory(&resources)? {
+            return Ok(false);
+        }
+        for (locale, strings) in self.localized_menu_items() {
+            let localized = resources.join(format!("{locale}.lproj"));
+            if !is_directory(&localized)?
+                || managed_text(&localized.join("ServicesMenu.strings"))?.as_deref()
+                    != Some(&strings)
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    fn write_menu_items(&self, contents: &Path) -> io::Result<()> {
+        for (locale, strings) in self.localized_menu_items() {
+            let localized = contents.join("Resources").join(format!("{locale}.lproj"));
+            fs::create_dir_all(&localized)?;
+            fs::write(localized.join("ServicesMenu.strings"), strings)?;
+        }
+        Ok(())
+    }
+
     fn workflow(&self, binary: &str) -> String {
         let shell_path = format!("'{}'", binary.replace('\'', "'\"'\"'"));
         let flag = if self.flag == "--extract-here" {
@@ -86,6 +126,14 @@ impl Action {
             .replace('<', "&lt;")
             .replace('>', "&gt;");
         WORKFLOW.replace("@UNIZIP_COMMAND@", &xml)
+    }
+}
+
+fn is_directory(path: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => Ok(meta.is_dir()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
     }
 }
 
@@ -141,6 +189,7 @@ pub fn refresh(config: &Path, home: &Path) -> io::Result<bool> {
         if managed_text(&contents.join("Info.plist"))?.as_deref() != Some(&action.info())
             || managed_text(&contents.join("document.wflow"))?.as_deref()
                 != Some(&action.workflow(binary))
+            || !action.has_current_menu_items(&contents)?
         {
             set(config, home, true)?;
             return Ok(true);
@@ -220,6 +269,7 @@ fn change(config: &Path, home: &Path, enabled: bool, binary: &Path) -> io::Resul
                 && managed_text(&path.join("Contents/Info.plist"))?.as_deref() == Some(&info)
                 && managed_text(&path.join("Contents/document.wflow"))?.as_deref()
                     == Some(&workflow)
+                && action.has_current_menu_items(&path.join("Contents"))?
             {
                 continue;
             }
@@ -227,6 +277,7 @@ fn change(config: &Path, home: &Path, enabled: bool, binary: &Path) -> io::Resul
             fs::create_dir_all(&contents)?;
             fs::write(contents.join("Info.plist"), info)?;
             fs::write(contents.join("document.wflow"), workflow)?;
+            action.write_menu_items(&contents)?;
         }
         changes.push(Change {
             action,
@@ -414,6 +465,77 @@ mod tests {
         assert_eq!(fs::read_to_string(workflow).unwrap(), current);
         assert!(!refresh(&config, home.path()).unwrap());
         assert!(status(&config, home.path()).unwrap().decided);
+    }
+
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn adds_localized_titles_to_existing_enabled_actions_without_renaming_them() {
+        let home = tempfile::tempdir().unwrap();
+        let config = home.path().join("settings");
+        let dir = services(home.path());
+        let binary = env::current_exe().unwrap();
+
+        change(&config, home.path(), true, &binary).unwrap();
+        let decision = fs::read(config.join(DECISION_FILE)).unwrap();
+        for action in &ACTIONS {
+            fs::remove_dir_all(action.path(&dir).join("Contents/Resources")).unwrap();
+        }
+        assert!(refresh(&config, home.path()).unwrap());
+        assert!(!refresh(&config, home.path()).unwrap());
+        assert_eq!(fs::read(config.join(DECISION_FILE)).unwrap(), decision);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), ACTIONS.len());
+
+        let mut strings_files = Vec::new();
+        for action in &ACTIONS {
+            let contents = action.path(&dir).join("Contents");
+            assert_eq!(
+                fs::read_to_string(contents.join("Info.plist")).unwrap(),
+                action.info()
+            );
+            let resources = contents.join("Resources");
+            let locales = fs::read_dir(&resources)
+                .unwrap()
+                .collect::<io::Result<Vec<_>>>()
+                .unwrap();
+            assert_eq!(locales.len(), 19);
+            strings_files.extend(
+                locales
+                    .into_iter()
+                    .map(|locale| locale.path().join("ServicesMenu.strings")),
+            );
+            for (language, directory) in [("en", "en"), ("ja", "ja"), ("zh-TW", "zh-Hant")] {
+                let file = resources.join(format!("{directory}.lproj/ServicesMenu.strings"));
+                assert_eq!(
+                    fs::read_to_string(file).unwrap(),
+                    format!(
+                        "{:?} = {:?};\n",
+                        action.title,
+                        localization::text_for(language, action.title)
+                    )
+                );
+            }
+        }
+        let checked = std::process::Command::new("/usr/bin/plutil")
+            .args(["-lint", "--"])
+            .args(strings_files)
+            .output()
+            .unwrap();
+        assert!(
+            checked.status.success(),
+            "{}",
+            String::from_utf8_lossy(&checked.stdout)
+        );
+    }
+
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn refreshing_declined_finder_actions_does_not_install_resources() {
+        let home = tempfile::tempdir().unwrap();
+        let config = home.path().join("settings");
+        change(&config, home.path(), false, &env::current_exe().unwrap()).unwrap();
+
+        assert!(!refresh(&config, home.path()).unwrap());
+        assert!(!services(home.path()).exists());
     }
 
     #[test]

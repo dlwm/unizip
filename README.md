@@ -1,17 +1,33 @@
 # UniZip
 
-UniZip 是一款桌面压缩工具，可以浏览压缩包、解压所选文件，也可以把多个文件或文件夹打成一个包。
+[العربية](docs/readme/README.ar.md) · [Deutsch](docs/readme/README.de.md) · [Español](docs/readme/README.es.md) · [Français](docs/readme/README.fr.md) · [हिन्दी](docs/readme/README.hi.md) · [Bahasa Indonesia](docs/readme/README.id.md) · [Italiano](docs/readme/README.it.md) · [日本語](docs/readme/README.ja.md) · [한국어](docs/readme/README.ko.md)
 
-**[下载最新版本](https://github.com/dlwm/unizip/releases/latest)** · macOS（Apple Silicon）和 Windows（x64）。Linux 用户可从源码构建 Debian 软件包。
+[Nederlands](docs/readme/README.nl.md) · [Polski](docs/readme/README.pl.md) · [Português](docs/readme/README.pt.md) · [Русский](docs/readme/README.ru.md) · [Türkçe](docs/readme/README.tr.md) · [Українська](docs/readme/README.uk.md) · [Tiếng Việt](docs/readme/README.vi.md) · [简体中文](docs/readme/README.zh-CN.md) · [繁體中文](docs/readme/README.zh-TW.md)
 
-## 常用功能
+UniZip is a desktop archive manager. Browse archives, extract selected files, or pack files and folders into one archive.
 
-- 打开 ZIP、RAR、7z、TAR 等归档。遇到旧压缩包文件名乱码时，可以切换编码。
-- 在文件列表中框选多个项目，直接拖到访达或 Windows 资源管理器。Windows 可在「设置 → 解压」更换拖出暂存位置。
-- 创建 ZIP、7z、TAR 和 TAR.GZ。ZIP 和 7z 支持密码保护和分卷。「源码交付」预设会跳过项目中的 `.git`、`node_modules` 和 `target` 子目录。
-- 解压到已有目录时，可跳过同名文件、覆盖或给新文件自动编号。
-- 批量解压、校验或转换归档。在 Windows 11 上也可右键选择「UniZip → 压缩到…」，把整个选区加入一个压缩包。
+**[Download the latest release](https://github.com/dlwm/unizip/releases/latest)**
 
-右键菜单在安装时或首次启动时询问，可在「设置 → 右键菜单」随时开关。
+Installers are available for macOS (Apple Silicon) and Windows (x64). Linux users can build a Debian package from source.
 
-[从源码构建与测试](docs/build.md) · [解压安全说明](SECURITY.md)
+## Features
+
+- Open ZIP, RAR, 7z, TAR and other formats. Change the filename encoding if names in an old archive appear garbled.
+- Select files and drag them out to Finder or Windows File Explorer.
+- Create ZIP, 7z, TAR and TAR.GZ archives. ZIP and 7z creation supports password protection and split volumes.
+- Extract to an existing folder and choose whether to skip, replace, or automatically rename conflicting files.
+- Extract, test, or convert multiple archives in one batch.
+
+## Settings
+
+The interface follows your system language. To set it manually, open Settings and look under Appearance for Language. Filename encoding is selected separately in the archive toolbar.
+
+You can enable or disable context menu actions in Settings.
+
+[Build and test from source](docs/build.md) · [Extraction safety](SECURITY.md)
+
+## License
+
+UniZip code and documentation are distributed under the MIT License. The libarchive and 7-Zip engines keep their respective licenses.
+
+[MIT](LICENSE) · [libarchive](https://github.com/libarchive/libarchive/blob/master/COPYING) · [7-Zip](https://www.7-zip.org/license.txt)

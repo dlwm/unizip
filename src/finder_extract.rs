@@ -153,6 +153,8 @@ fn extract(
         let detail = item_error(&item.result)
             .map(|error| error.message.as_str())
             .or(warning)?;
+        #[cfg(feature = "desktop")]
+        let detail = crate::localization::text(detail);
         Some(format!(
             "{} · {}",
             label(&item.source),
@@ -165,6 +167,12 @@ fn extract(
     }
     let extra = issues.count();
     if extra > 0 {
+        #[cfg(feature = "desktop")]
+        summary.push(crate::localization::format(
+            "另有 {extra} 个压缩包需要检查。",
+            &[("extra", &extra.to_string())],
+        ));
+        #[cfg(not(feature = "desktop"))]
         summary.push(format!("另有 {extra} 个压缩包需要检查。"));
     }
     Err(Problem::new("extract", summary.join("\n")).into())

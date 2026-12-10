@@ -57,7 +57,7 @@ function button(label, style, action) {
 }
 
 function native(command, args) {
-  if (!tauri) return Promise.reject({ message: "请从 UniZip 桌面应用运行此操作。" });
+  if (!tauri) return Promise.reject({ message: t("请从 UniZip 桌面应用运行此操作。") });
   return tauri.core.invoke(command, args);
 }
 
@@ -70,19 +70,21 @@ const state = {
   folderViews: new Map(), searchOrigin: null, panelScroll: {}, vaultLoading: false, vaultError: null, vaultSaving: false,
 };
 
-const modeNames = { list: "读取压缩包", extract: "解压", batch_extract: "批量解压", batch_test: "批量校验", batch_convert: "批量转换", test: "校验归档", convert: "转换归档", create: "正在压缩", create_embedded: "创建内嵌 ZIP", preview: "读取预览", save_entry: "另存文件", open_nested: "读取内层归档", open_entry: "正在打开文件", revise: "写入并校验 ZIP 副本", scan_embedded: "查找内嵌压缩包", save_embedded: "另存内嵌 ZIP", inspect: "读取归档属性", rewrite_comment: "保存 ZIP 注释副本" };
+const modeNames = { list: t("读取压缩包"), extract: t("解压"), batch_extract: t("批量解压"), batch_test: t("批量校验"), batch_convert: t("批量转换"), test: t("校验归档"), convert: t("转换归档"), create: t("正在压缩"), create_embedded: t("创建内嵌 ZIP"), preview: t("读取预览"), save_entry: t("另存文件"), open_nested: t("读取内层归档"), open_entry: t("正在打开文件"), revise: t("写入并校验 ZIP 副本"), scan_embedded: t("查找内嵌压缩包"), save_embedded: t("另存内嵌 ZIP"), inspect: t("读取归档属性"), rewrite_comment: t("保存 ZIP 注释副本") };
 const pageSize = 150;
 const sourcePageSize = 50;
-const collator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
-const dateFormat = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit" });
+const collator = new Intl.Collator(unizipLocale, { numeric: true, sensitivity: "base" });
+const dateFormat = new Intl.DateTimeFormat(unizipLocale, { year: "numeric", month: "2-digit", day: "2-digit" });
+const integerSize = new Intl.NumberFormat(unizipLocale, { maximumFractionDigits: 0 });
+const decimalSize = new Intl.NumberFormat(unizipLocale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const archiveExtensions = /\.(?:tar\.(?:gz|bz2|xz|zst|lz4|lzma|lz)|(?:zipx?|7z)(?:\.001)?|rar|tar|tgz|gz|bz2|xz|zst|lz4|lz|lzma|z|cpio|ar|deb|rpm|cab|lha|lzh|xar|pkg|iso|warc|jar|epub|apk)$/i;
 
 function extractionName(path) {
   const name = basename(path);
   const stem = name.replace(archiveExtensions, "");
-  if (stem !== name) return stem || "已解压";
+  if (stem !== name) return stem || t("已解压");
   const dot = name.lastIndexOf(".");
-  return dot > 0 ? name.slice(0, dot) : `${name}-解压`;
+  return dot > 0 ? name.slice(0, dot) : t("{0}-解压", name);
 }
 const suffixes = { zip: ".zip", seven_zip: ".7z", tar: ".tar", tar_gz: ".tar.gz" };
 
@@ -109,12 +111,12 @@ function dirname(path) {
 
 function size(bytes) {
   if (bytes === null || bytes === undefined) return "—";
-  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024) return `${integerSize.format(bytes)} B`;
   const units = ["KiB", "MiB", "GiB", "TiB"];
   let unit = 0;
   bytes /= 1024;
   while (bytes >= 1024 && unit < units.length - 1) { bytes /= 1024; unit++; }
-  return `${bytes.toFixed(bytes < 10 ? 1 : 0)} ${units[unit]}`;
+  return `${(bytes < 10 ? decimalSize : integerSize).format(bytes)} ${units[unit]}`;
 }
 
 const suspiciousFileSuffix = /^(?:app|appimage|bat|chm|cmd|com|cpl|command|desktop|dll|exe|hta|jar|js|jse|lnk|msi|msix|msp|pif|ps1|reg|scf|scr|sh|url|vbe|vbs|webloc|wsf)$/i;
@@ -134,14 +136,15 @@ function visibleText(text, multiline = false) {
 }
 
 function message(error, multiline = false) {
-  return visibleText(error?.message || (typeof error === "string" ? error : "操作未能完成。"), multiline);
+  const detail = error?.message || (typeof error === "string" ? error : null);
+  return visibleText(detail ? translateNative(detail) : t("操作未能完成。"), multiline);
 }
 
 function zipCommentProblem(text) {
-  return new TextEncoder().encode(text).length > 65535 ? "ZIP 注释最多 65,535 字节。" : "";
+  return new TextEncoder().encode(text).length > 65535 ? t("ZIP 注释最多 65,535 字节。") : "";
 }
 
-function status(text, isError = false, reveal = false, openPath = null, openLabel = "打开新归档") {
+function status(text, isError = false, reveal = false, openPath = null, openLabel = t("打开新归档")) {
   $("status-label").textContent = text;
   $("status-label").title = text;
   $("status-label").parentElement.classList.toggle("error", isError);
@@ -195,13 +198,13 @@ function recents() {
     recent.title = visibleText(path);
     const remove = button("", "quiet recent-remove", () => removeRecent(path));
     remove.append(icon("close"));
-    remove.title = "从最近打开移除";
+    remove.title = t("从最近打开移除");
     remove.setAttribute("aria-label", remove.title + " · " + visibleText(path));
     const row = element("div", "recent-row");
     row.append(recent, remove);
     $("recents").append(row);
   }
-  if (!state.recent.length) $("recents").append(element("p", "no-recents", "暂无记录"));
+  if (!state.recent.length) $("recents").append(element("p", "no-recents", t("暂无记录")));
 }
 
 function show(view) {
@@ -265,10 +268,10 @@ function updateArchiveActions() {
   $("clear-selection").disabled = !available;
   $("clear-selection").hidden = !state.selected.size || !state.listing;
   for (const sort of document.querySelectorAll("[data-sort]")) sort.disabled = !available;
-  let testLabel = "校验";
+  let testLabel = t("校验");
   for (const entry of state.selected.values()) {
     if (entry.kind === "file") {
-      testLabel = "校验所选";
+      testLabel = t("校验所选");
       break;
     }
   }
@@ -285,12 +288,12 @@ function modalOpen() {
 }
 
 async function perform(request, password = null, credentials = []) {
-  if (state.work) throw { message: "当前已有任务正在进行。" };
+  if (state.work) throw { message: t("当前已有任务正在进行。") };
   state.work = true;
   $("open").disabled = $("new").disabled = $("new-more").disabled = $("batch").disabled = true;
   updateArchiveActions();
-  $("activity-title").textContent = request.mode === "test" && request.selection ? "校验所选文件" : modeNames[request.mode];
-  $("activity-detail").textContent = "正在准备";
+  $("activity-title").textContent = request.mode === "test" && request.selection ? t("校验所选文件") : modeNames[request.mode];
+  $("activity-detail").textContent = t("正在准备");
   $("cancel").disabled = false;
   $("cancel").hidden = false;
   $("status-label").hidden = true;
@@ -298,7 +301,7 @@ async function perform(request, password = null, credentials = []) {
   if (quickCreateWindow) {
     $("quick-create-archive-name").textContent = visibleText(request.name);
     $("activity-title").hidden = false;
-    $("activity-title").textContent = "正在扫描压缩来源…";
+    $("activity-title").textContent = t("正在扫描压缩来源…");
     $("activity-detail").textContent = "";
     $("quick-create-current").textContent = "";
     $("quick-create-percent").textContent = "";
@@ -355,15 +358,15 @@ function renderArchiveDocument(scroll) {
   const { path, listing } = state;
   const ancestor = state.nested.at(-1);
   $("outer-archive").hidden = !ancestor;
-  $("outer-archive").title = ancestor ? "返回 " + visibleText(basename(ancestor.parent.path)) : "";
+  $("outer-archive").title = ancestor ? t("返回 ") + visibleText(basename(ancestor.parent.path)) : "";
   $("encoding").value = state.archiveEncoding;
   indexFolders();
   if (!state.folders.has(state.folder)) state.folder = "";
   $("archive-name").textContent = visibleText(basename(path));
   $("archive-name").title = visibleText(archivePathLabel());
   const zip = listing.embedded_zip;
-  const format = zip ? (zip.zip64 ? "内嵌 ZIP64" : "内嵌 ZIP") : listing.format;
-  $("archive-meta").textContent = `${format}  ·  ${listing.entries.length.toLocaleString()} 项  ·  ${size(listing.archive_bytes)}`;
+  const format = zip ? (zip.zip64 ? t("内嵌 ZIP64") : t("内嵌 ZIP")) : listing.format;
+  $("archive-meta").textContent = t("{0}  ·  {1} 项  ·  {2}", format, listing.entries.length.toLocaleString(unizipLocale), size(listing.archive_bytes));
   renderEmbeddedChoices();
   $("engine-label").textContent = listing.engine;
   $("welcome").hidden = true;
@@ -385,7 +388,7 @@ async function returnToOuter() {
     Object.assign(state, parent);
     $("search").value = query;
     renderArchiveDocument(scroll);
-    status("已返回 · " + visibleText(basename(state.path)));
+    status(t("已返回 · ") + visibleText(basename(state.path)));
   } catch (error) {
     status(message(error), true);
   } finally {
@@ -400,7 +403,7 @@ async function openArchive(path, encoding = "auto", password = null, credentials
     if (nested) {
       try {
         await native("close_nested", { path: nested.path, restore: true });
-        status("请关闭当前对话框后再打开内层归档。");
+        status(t("请关闭当前对话框后再打开内层归档。"));
       } catch (problem) { status(message(problem), true); }
     } else {
       state.pending = { path, encoding, embedded };
@@ -447,16 +450,16 @@ async function openArchive(path, encoding = "auto", password = null, credentials
       saveRecent();
     }
     renderArchiveDocument(sameArchive ? previous.scroll : 0);
-    status(nested ? "已打开内层归档" : firstVolume
-      ? "已从首卷打开 · " + visibleText(basename(path)) : "已读取压缩包");
+    status(nested ? t("已打开内层归档") : firstVolume
+      ? t("已从首卷打开 · ") + visibleText(basename(path)) : t("已读取压缩包"));
   } catch (error) {
     $("encoding").value = oldEncoding;
     const cancelled = error?.code === "cancelled";
-    status(cancelled ? message(error) : "打开「" + visibleText(basename(nested?.member ?? path)) + "」失败 · " + message(error), !cancelled);
+    status(cancelled ? message(error) : t("打开「{0}」失败 · {1}", visibleText(basename(nested?.member ?? path)), message(error)), !cancelled);
     if (error?.code === "password") {
       showOperation("unlock", { path, encoding, embedded, nested });
       if (password || credentials.length) dialogError(message(error));
-      else status("等待输入归档密码");
+      else status(t("等待输入归档密码"));
     } else if (nested) {
       try { await native("close_nested", { path: nested.path, restore: true }); }
       catch (problem) { status(message(problem), true); }
@@ -516,7 +519,7 @@ function renderEmbeddedChoices() {
   const select = $("embedded-select");
   select.replaceChildren(...(choices ?? []).map(({ zip, entries, target }, index) => {
     const format = zip.zip64 ? "ZIP64" : "ZIP";
-    const option = element("option", "", `${index + 1}. ${format} · ${entries.toLocaleString()} 项 · ${size(zip.end - zip.offset)} · 偏移 ${zip.offset.toLocaleString()}`);
+    const option = element("option", "", t("{0}. {1} · {2} 项 · {3} · 偏移 {4}", index + 1, format, entries.toLocaleString(unizipLocale), size(zip.end - zip.offset), zip.offset.toLocaleString(unizipLocale)));
     option.value = target.footer;
     return option;
   }));
@@ -528,14 +531,14 @@ async function saveEmbedded() {
   const embedded = listing?.embedded_target;
   if (!embedded || !listing.embedded_zip?.standalone || state.work || state.opening) return;
   const index = state.embeddedChoices?.findIndex(item => item.target.footer === embedded.footer) ?? -1;
-  const suggestion = extractionName(source) + (index > 0 ? "-内嵌-" + (index + 1) : "-内嵌") + ".zip";
+  const suggestion = extractionName(source) + t("-内嵌") + (index > 0 ? `-${index + 1}` : "") + ".zip";
   try {
     const [path] = await pick("save_zip", archiveDirectory(), suggestion);
     if (!path) return;
     let name = basename(path);
     if (!name.toLowerCase().endsWith(".zip")) name += ".zip";
     const result = await perform({ mode: "save_embedded", source, embedded, parent: dirname(path), name });
-    status("已原样保存 ZIP · " + size(result.bytes), false, true, result.path);
+    status(t("已原样保存 ZIP · ") + size(result.bytes), false, true, result.path);
   } catch (error) {
     status(message(error), error?.code !== "cancelled");
   }
@@ -549,8 +552,8 @@ async function scanEmbedded() {
     if (state.listing !== listing || state.opening) return;
     state.embeddedChoices = result.candidates;
     renderEmbeddedChoices();
-    status(result.more ? `显示最近的 ${result.candidates.length} 个内嵌压缩包`
-      : `找到 ${result.candidates.length} 个内嵌压缩包`);
+    status(result.more ? t("显示最近的 {0} 个内嵌压缩包", result.candidates.length)
+      : t("找到 {0} 个内嵌压缩包", result.candidates.length));
   } catch (error) {
     status(message(error), error?.code !== "cancelled");
   }
@@ -616,7 +619,7 @@ function goUp() {
 function breadcrumbs() {
   const node = $("crumbs");
   if (!state.listing) {
-    node.replaceChildren(element("span", "", "根目录"));
+    node.replaceChildren(element("span", "", t("根目录")));
     return;
   }
   const search = $("search").value.trim();
@@ -626,8 +629,8 @@ function breadcrumbs() {
     current.setAttribute("aria-current", "location");
     return current;
   }
-  node.replaceChildren(crumb("根目录", ""));
-  if (search) { node.append(icon("right"), element("span", "", "搜索结果")); return; }
+  node.replaceChildren(crumb(t("根目录"), ""));
+  if (search) { node.append(icon("right"), element("span", "", t("搜索结果"))); return; }
   let path = "";
   for (const name of state.folder ? state.folder.split("/") : []) {
     path = path ? path + "/" + name : name;
@@ -706,7 +709,7 @@ async function openNested(entry, password = null, credentials = []) {
 function requestOpenEntry(entry) {
   if (entry.kind !== "file" || state.work || state.opening || state.picking || modalOpen()) return;
   if (suspiciousFileSuffix.test(fileSuffix(entry.path)) &&
-      !window.confirm(`打开「${visibleText(basename(entry.path))}」可能会运行程序或脚本。仅在信任这个文件时继续。`)) return;
+      !window.confirm(t("打开「{0}」可能会运行程序或脚本。仅在信任这个文件时继续。", visibleText(basename(entry.path))))) return;
   void openEntry(entry);
 }
 
@@ -718,7 +721,7 @@ async function openEntry(entry, password = null, credentials = []) {
       mode: "open_entry", source: state.path, encoding: state.archiveEncoding, entry,
       embedded: listing.embedded_target ?? null,
     }, password, credentials);
-    if (state.listing === listing) status(`已交给系统打开 · ${visibleText(basename(entry.path))}`);
+    if (state.listing === listing) status(t("已交给系统打开 · {0}", visibleText(basename(entry.path))));
   } catch (error) {
     if (state.listing !== listing || state.opening || modalOpen()) return;
     status(message(error), error?.code !== "cancelled");
@@ -748,24 +751,24 @@ function openEntryActions(row, targets, anchor, point) {
   const scope = useSelection ? state.selected.values() : targets;
   const actions = [];
   if ($("search").value.trim()) {
-    actions.push({ label: "定位到所在目录", glyph: "folder-open", run: () =>
+    actions.push({ label: t("定位到所在目录"), glyph: "folder-open", run: () =>
       goTo(row.path.slice(0, Math.max(0, row.path.lastIndexOf("/"))), row) });
   }
   if (row.kind === "directory") {
-    actions.push({ label: "打开文件夹", glyph: "folder-open", run: () => goTo(row.path) });
+    actions.push({ label: t("打开文件夹"), glyph: "folder-open", run: () => goTo(row.path) });
   } else {
-    actions.push({ label: "用默认应用打开", glyph: "folder-open", run: () => requestOpenEntry(row) });
-    if (canPreview(row)) actions.push({ label: "预览此文件", glyph: "eye", run: () => previewEntry(row) });
-    actions.push({ label: "另存此文件…", glyph: "download", run: () => showOperation("save_entry", row) });
-    if (canOpenNested(row)) actions.push({ label: "作为压缩包打开", glyph: "archive", run: () => openNested(row) });
+    actions.push({ label: t("用默认应用打开"), glyph: "folder-open", run: () => requestOpenEntry(row) });
+    if (canPreview(row)) actions.push({ label: t("预览此文件"), glyph: "eye", run: () => previewEntry(row) });
+    actions.push({ label: t("另存此文件…"), glyph: "download", run: () => showOperation("save_entry", row) });
+    if (canOpenNested(row)) actions.push({ label: t("作为压缩包打开"), glyph: "archive", run: () => openNested(row) });
   }
-  const extractLabel = useSelection ? "解压所选…" : row.kind === "directory" ? "解压此文件夹…" : "解压此文件…";
+  const extractLabel = useSelection ? t("解压所选…") : row.kind === "directory" ? t("解压此文件夹…") : t("解压此文件…");
   actions.push({ label: extractLabel, glyph: "download", run: () => showOperation("extract", null, "add", scope) });
   if (state.listing?.editable_zip) {
-    actions.push({ label: "重命名…", glyph: "edit", run: () => showOperation("revise", row, "rename", scope) });
-    actions.push({ label: "移动到目录…", glyph: "folder", run: () => showOperation("revise", row, "move", scope) });
+    actions.push({ label: t("重命名…"), glyph: "edit", run: () => showOperation("revise", row, "rename", scope) });
+    actions.push({ label: t("移动到目录…"), glyph: "folder", run: () => showOperation("revise", row, "move", scope) });
     if (row.kind === "file") {
-      actions.push({ label: "替换文件内容…", glyph: "edit", run: () => showOperation("revise", row, "replace", scope) });
+      actions.push({ label: t("替换文件内容…"), glyph: "edit", run: () => showOperation("revise", row, "replace", scope) });
     }
   }
   entryMenu.open(anchor, actions, point);
@@ -781,7 +784,7 @@ if (navigator.platform.startsWith("Win") && !quickCreateWindow) {
   const error = $("drag-staging-error");
   function renderLocation() {
     const path = $("drag-staging-path");
-    path.textContent = dragStagingParent ? visibleText(dragStagingParent) : "系统临时文件夹";
+    path.textContent = dragStagingParent ? visibleText(dragStagingParent) : t("系统临时文件夹");
     path.title = path.textContent;
     reset.hidden = !dragStagingParent;
   }
@@ -793,7 +796,7 @@ if (navigator.platform.startsWith("Win") && !quickCreateWindow) {
       error.hidden = true;
       renderLocation();
     } catch {
-      error.textContent = "无法保存暂存设置，请检查应用的本地存储。";
+      error.textContent = t("无法保存暂存设置，请检查应用的本地存储。");
       error.hidden = false;
     }
   }
@@ -908,23 +911,23 @@ function renderRow(row, fullPath, index) {
   if (tauri && /^(Mac|Win)/.test(navigator.platform) && targets.length) {
     nameNode.dataset.archiveDrag = "";
     enableArchiveDrag(nameNode, row, targets);
-    nameNode.title += " · 可拖到文件夹或桌面";
+    nameNode.title += t(" · 可拖到文件夹或桌面");
   }
   const suffix = row.kind === "directory" ? "" : fileSuffix(row.path);
   const filename = suffix ? name.slice(0, -(suffix.length + 1)) : name;
   nameNode.append(icon(glyph));
-  if (filename || !suffix) nameNode.append(element("span", "row-filename", filename || "无效名称"));
+  if (filename || !suffix) nameNode.append(element("span", "row-filename", filename || t("无效名称")));
   if (suffix) {
     const risky = suspiciousFileSuffix.test(suffix);
     const extension = element("span", risky ? "row-suffix risky" : "row-suffix", "." + suffix);
-    if (risky) extension.title = "可执行文件、脚本、安装包或快捷方式";
+    if (risky) extension.title = t("可执行文件、脚本、安装包或快捷方式");
     nameNode.append(extension);
   }
   const nameCell = element("td");
   if (targets.length) {
     const slot = element("div", "row-name-slot");
     const more = button("", "quiet row-more", () => openEntryActions(row, targets, more));
-    more.setAttribute("aria-label", "更多操作 · " + visibleText(basename(row.path)));
+    more.setAttribute("aria-label", t("更多操作 · ") + visibleText(basename(row.path)));
     more.setAttribute("aria-haspopup", "menu");
     more.setAttribute("aria-controls", "entry-menu");
     more.setAttribute("aria-expanded", "false");
@@ -997,8 +1000,8 @@ function refreshSelection() {
     row.tr.classList.toggle("partial-selection", count > 0 && !row.fullySelected);
     row.tr.setAttribute("aria-selected", String(count > 0));
   }
-  $("table-count").textContent = `${state.visible.length.toLocaleString()} 项${state.selected.size ? " · 已选 " + state.selected.size.toLocaleString() + " 项" : ""}`;
-  $("extract").lastChild.textContent = state.selected.size ? "解压所选" : "解压";
+  $("table-count").textContent = t("{0} 项{1}", state.visible.length.toLocaleString(unizipLocale), state.selected.size ? t(" · 已选 {0} 项", state.selected.size.toLocaleString(unizipLocale)) : "");
+  $("extract").lastChild.textContent = state.selected.size ? t("解压所选") : t("解压");
   updateArchiveActions();
 }
 
@@ -1023,9 +1026,9 @@ function renderArchive(locate = null) {
   $("page-number").textContent = `${state.page + 1} / ${pages}`;
   $("paging").hidden = pages < 2;
   $("table-empty").hidden = rows.length > 0;
-  $("table-empty").textContent = query ? "没有匹配的条目" : "此文件夹为空";
+  $("table-empty").textContent = query ? t("没有匹配的条目") : t("此文件夹为空");
   $("blocked-banner").hidden = state.blocked === 0;
-  $("blocked-banner").textContent = `${state.blocked} 个条目将被跳过。将鼠标停在标记的文件名上查看原因。如果提示解码有误，可尝试切换编码。`;
+  $("blocked-banner").textContent = t("{0} 个条目将被跳过。将鼠标停在标记的文件名上查看原因。如果提示解码有误，可尝试切换编码。", state.blocked);
   breadcrumbs();
   refreshSelection();
   if (found >= 0) {
@@ -1076,14 +1079,14 @@ function recentDestinationOptions(id, current) {
   control.hidden = !choices.length;
   if (control.options.length === choices.length + 1 &&
     choices.every((path, index) => control.options[index + 1].value === path)) return;
-  control.replaceChildren(new Option("最近保存位置…", ""), ...choices.map(path => new Option(visibleText(path), path)));
+  control.replaceChildren(new Option(t("最近保存位置…"), ""), ...choices.map(path => new Option(visibleText(path), path)));
 }
 
 $("clear-destinations").disabled = !recentDestinations.length;
 $("clear-destinations").addEventListener("click", () => {
   recentDestinations = [];
   saveDestinationHistory();
-  status("已清空最近保存位置");
+  status(t("已清空最近保存位置"));
 });
 
 const extractDefault = $("default-extract-layout");
@@ -1123,44 +1126,44 @@ function syncExtractionPlacement(prefix) {
   const merge = placement === "merge";
   const hint = $(prefix + "-placement-hint");
   hint.textContent = {
-    smart: "按目录结构整理后，只有一个顶层条目时按原名输出，其余新建文件夹。",
-    merge: "内容直接写入所选目录。同名文件夹会合并。",
+    smart: t("按目录结构整理后，只有一个顶层条目时按原名输出，其余新建文件夹。"),
+    merge: t("内容直接写入所选目录。同名文件夹会合并。"),
   }[placement] ?? "";
   hint.hidden = !hint.textContent;
   $(prefix + "-merge-option").hidden = !merge;
   const policy = $(prefix + "-merge-conflict").value;
   const note = $(prefix + "-merge-note");
   note.textContent = policy === "keep_both"
-    ? "同名普通文件按「文件名 (2).扩展名」编号。链接和类型冲突会使本次合并停止。"
-    : "覆盖会替换已有普通文件。链接和类型冲突会使本次合并停止。";
+    ? t("同名普通文件按「文件名 (2).扩展名」编号。链接和类型冲突会使本次合并停止。")
+    : t("覆盖会替换已有普通文件。链接和类型冲突会使本次合并停止。");
   note.hidden = !merge || !["overwrite", "keep_both"].includes(policy);
   if (prefix === "extract") {
     $("output-name-option").hidden = merge;
     $("extract-conflict-option").hidden = merge || $("extract-options-grid").hidden;
-    $("output-name-label").textContent = placement === "smart" ? "需要新建时的文件夹名" : "输出名称";
+    $("output-name-label").textContent = placement === "smart" ? t("需要新建时的文件夹名") : t("输出名称");
     renderExtractionSummary();
   }
 }
 
 function downloadMarkNote(result) {
-  return result.source_mark_unavailable ? " · 目标卷无法保存下载来源标记" : "";
+  return result.source_mark_unavailable ? t(" · 目标卷无法保存下载来源标记") : "";
 }
 
 function describeMerge(result) {
-  const label = result.error ? "合并中断" : "合并完成";
-  const skipped = result.skipped ? " · 跳过 " + result.skipped.toLocaleString() + " 项" : "";
-  const overwritten = result.overwritten ? " · 覆盖 " + result.overwritten.toLocaleString() + " 个" : "";
-  const renamed = result.renamed ? " · 自动改名 " + result.renamed.toLocaleString() + " 个" : "";
+  const label = result.error ? t("合并中断") : t("合并完成");
+  const skipped = result.skipped ? t(" · 跳过 ") + result.skipped.toLocaleString(unizipLocale) + t(" 项") : "";
+  const overwritten = result.overwritten ? t(" · 覆盖 ") + result.overwritten.toLocaleString(unizipLocale) + t(" 个") : "";
+  const renamed = result.renamed ? t(" · 自动改名 ") + result.renamed.toLocaleString(unizipLocale) + t(" 个") : "";
   const error = result.error ? " · " + message(result.error) : "";
-  return label + " · 写入 " + result.files.toLocaleString() + " 个文件" + overwritten + renamed + skipped + error + downloadMarkNote(result);
+  return label + t(" · 写入 ") + result.files.toLocaleString(unizipLocale) + t(" 个文件") + overwritten + renamed + skipped + error + downloadMarkNote(result);
 }
 
 function syncExtractionLayout(prefix) {
   const hint = $(prefix + "-layout-hint");
   const layout = $(prefix + "-layout").value;
   hint.textContent = {
-    strip_outer: "输出只有一个外层文件夹时，展开这一层。",
-    flat: "文件放到同一级，空文件夹会省略。文件重名时，该归档不会生成输出。",
+    strip_outer: t("输出只有一个外层文件夹时，展开这一层。"),
+    flat: t("文件放到同一级，空文件夹会省略。文件重名时，该归档不会生成输出。"),
   }[layout] ?? "";
   hint.hidden = !hint.textContent;
 }
@@ -1171,7 +1174,7 @@ function renderExtractionSummary() {
   const fields = [placement, $("extract-layout")];
   if (placement.value === "merge") fields.push(conflict);
   const labels = fields.map(field => field.selectedOptions[0].textContent);
-  if (placement.value !== "merge" && $("extract-conflict").checked) labels.push("同名保留两份");
+  if (placement.value !== "merge" && $("extract-conflict").checked) labels.push(t("同名保留两份"));
   $("extract-summary").textContent = labels.join(" · ");
 }
 
@@ -1225,11 +1228,11 @@ function showOperation(mode, source = null, initialAction = "add", scope = state
   else $("destination-options").before(scopeOption);
   const chooseScope = (extract || mode === "test") && selection.length > 0;
   $("operation-scope-option").hidden = !chooseScope;
-  $("operation-scope-label").textContent = extract ? "解压范围" : "校验范围";
+  $("operation-scope-label").textContent = extract ? t("解压范围") : t("校验范围");
   $("operation-scope").value = chooseScope ? "selected" : "all";
   if (chooseScope) {
-    const label = selection.length === 1 ? "仅此项 · " + visibleText(selection[0].path)
-      : "所选 " + selection.length.toLocaleString() + " 项";
+    const label = selection.length === 1 ? t("仅此项 · ") + visibleText(selection[0].path)
+      : t("所选 ") + selection.length.toLocaleString(unizipLocale) + t(" 项");
     $("operation-scope").options[1].textContent = label;
   }
   state.operation = {
@@ -1244,9 +1247,9 @@ function showOperation(mode, source = null, initialAction = "add", scope = state
       extract || revise || convert || saveEntry ? archiveDirectory() : null,
     embedded: state.listing?.embedded_target ?? null,
   };
-  $("operation-title").textContent = { extract: "解压文件", test: "校验归档", create: "新建压缩包", create_embedded: "创建内嵌 ZIP", unlock: "解锁归档", open_nested: "解锁内层归档条目", open_entry: "打开加密文件", preview: "解锁文件预览", save_entry: "另存文件", revise: "另存 ZIP 副本", convert: "转换归档" }[mode];
-  if (compact) $("operation-title").textContent = "解压到…";
-  $("start").textContent = { extract: "开始解压", test: "开始校验", create: "创建压缩包", create_embedded: "创建副本", unlock: "解锁", open_nested: "读取条目", open_entry: "打开文件", preview: "读取预览", save_entry: "保存文件", revise: "保存副本", convert: "开始转换" }[mode];
+  $("operation-title").textContent = { extract: t("解压文件"), test: t("校验归档"), create: t("新建压缩包"), create_embedded: t("创建内嵌 ZIP"), unlock: t("解锁归档"), open_nested: t("解锁内层归档条目"), open_entry: t("打开加密文件"), preview: t("解锁文件预览"), save_entry: t("另存文件"), revise: t("另存 ZIP 副本"), convert: t("转换归档") }[mode];
+  if (compact) $("operation-title").textContent = t("解压到…");
+  $("start").textContent = { extract: t("开始解压"), test: t("开始校验"), create: t("创建压缩包"), create_embedded: t("创建副本"), unlock: t("解锁"), open_nested: t("读取条目"), open_entry: t("打开文件"), preview: t("读取预览"), save_entry: t("保存文件"), revise: t("保存副本"), convert: t("开始转换") }[mode];
   $("start").disabled = false;
   $("create-options").hidden = !create;
   $("embedded-create-options").hidden = !createEmbedded;
@@ -1270,12 +1273,12 @@ function showOperation(mode, source = null, initialAction = "add", scope = state
   $("selection-note").hidden = mode !== "unlock" && (compact || chooseScope || (!extract && !["preview", "open_nested", "open_entry"].includes(mode) && !saveEntry));
   $("selection-note").textContent = mode === "unlock" ? visibleText(source.nested?.member ?? basename(source.path))
     : ["preview", "open_nested", "open_entry"].includes(mode) || saveEntry ? visibleText(source.path)
-    : selection.length ? `解压所选 ${selection.length} 项` : "解压全部可写入的条目";
+    : selection.length ? t("解压所选 {0} 项", selection.length) : t("解压全部可写入的条目");
   let base = state.listing?.volume_stem ?? (state.path ? extractionName(state.path) : "");
   const candidate = state.embeddedChoices?.findIndex(choice => choice.target.footer === state.operation.embedded?.footer);
   if (extract && candidate > 0) base += `-${candidate + 1}`;
-  $("output-name").value = extract ? base || "已解压" : revise ? (base || "归档") + "-修改.zip"
-    : convert ? (base || "归档") + "-转换" : saveEntry ? basename(source.path)
+  $("output-name").value = extract ? base || t("已解压") : revise ? (base || t("归档")) + t("-修改.zip")
+    : convert ? (base || t("归档")) + t("-转换") : saveEntry ? basename(source.path)
       : folder ? basename(folder) : "";
   clearOperationError();
   $("password").value = "";
@@ -1285,10 +1288,10 @@ function showOperation(mode, source = null, initialAction = "add", scope = state
   $("operation-password-summary").hidden = !extract;
   $("operation-password-details").open = !extract;
   $("password-label").hidden = false;
-  $("password-caption").textContent = ["unlock", "open_entry"].includes(mode) ? "归档密码" : mode === "open_nested" ? "外层归档密码" : convert ? "原包密码（可选）" : "密码（可选）";
+  $("password-caption").textContent = ["unlock", "open_entry"].includes(mode) ? t("归档密码") : mode === "open_nested" ? t("外层归档密码") : convert ? t("原包密码（可选）") : t("密码（可选）");
   $("encrypt-names").checked = true;
   $("encrypt-names-option").hidden = true;
-  $("create-credential").replaceChildren(new Option("不选用", ""));
+  $("create-credential").replaceChildren(new Option(t("不选用"), ""));
   $("create-credential-option").hidden = true;
   $("vault-options").open = false;
   $("vault-options").hidden = true;
@@ -1321,7 +1324,7 @@ function showOperation(mode, source = null, initialAction = "add", scope = state
     $("rename").value = target ? basename(target.path) : "";
     $("move-directory").value = "";
     $("new-folder-name").value = "";
-    $("replacement-path").textContent = "未选替换文件";
+    $("replacement-path").textContent = t("未选替换文件");
     $("replacement-path").title = "";
     choice.value = initialAction;
     updateEdit();
@@ -1368,7 +1371,7 @@ function canDismissOperation() {
   const create = state.operation.mode === "create";
   const changed = operationDraft() !== state.operation.initial || $("password").value !== "" || $("convert-password").value !== "" ||
     (create && ($("create-credential").value || compressionPresets.hasDraft()));
-  return !changed || window.confirm(create ? "放弃这次新建压缩包的草稿？" : "放弃这次尚未保存的设置？");
+  return !changed || window.confirm(create ? t("放弃这次新建压缩包的草稿？") : t("放弃这次尚未保存的设置？"));
 }
 
 function updateEdit() {
@@ -1378,17 +1381,17 @@ function updateEdit() {
   const path = target ? visibleText(target.path) : "";
   $("source-options").hidden = edit !== "add";
   $("rename-option").hidden = edit !== "rename";
-  $("rename-label").textContent = target?.kind === "directory" ? "新的目录名" : "新的文件名";
+  $("rename-label").textContent = target?.kind === "directory" ? t("新的目录名") : t("新的文件名");
   $("new-folder-option").hidden = edit !== "create_folder";
   $("move-option").hidden = $("move-hint").hidden = edit !== "move";
   $("replacement-option").hidden = edit !== "replace";
   if (edit === "move") updateMoveSuggestions();
   $("edit-detail").textContent = {
-    add: `添加到 ${visibleText(operation.folder || "归档根目录")}`,
+    add: t("添加到 {0}", visibleText(operation.folder || t("归档根目录"))),
     rename: path,
-    remove: `从副本移除所选 ${operation.selection?.length || 0} 项`,
+    remove: t("从副本移除所选 {0} 项", operation.selection?.length || 0),
     move: path,
-    create_folder: `新建到 ${visibleText(operation.folder || "归档根目录")}`,
+    create_folder: t("新建到 {0}", visibleText(operation.folder || t("归档根目录"))),
     replace: path,
   }[edit];
 }
@@ -1425,10 +1428,10 @@ function showPreview(result, entry) {
   $("preview-title").textContent = visibleText(basename(result.path));
   $("preview-title").title = visibleText(result.path);
   $("preview-encoding").textContent = result.encoding;
-  $("preview-text").textContent = visibleText(result.text, true) || "空文件";
+  $("preview-text").textContent = visibleText(result.text, true) || t("空文件");
   $("preview-dialog").showModal();
   $("preview-text").scrollTop = 0;
-  status("已读取文本预览");
+  status(t("已读取文本预览"));
 }
 
 async function previewEntry(entry) {
@@ -1453,11 +1456,11 @@ function renderDestination() {
   if (compact) {
     const control = $("compact-destination");
     const choices = [...new Set([path, compact.current, ...recentDestinations].filter(Boolean))];
-    control.replaceChildren(...(path ? [] : [new Option("请选择文件夹", "")]),
+    control.replaceChildren(...(path ? [] : [new Option(t("请选择文件夹"), "")]),
       ...choices.map(choice => new Option(visibleText(choice), choice)));
     control.value = path || "";
     control.title = path ? visibleText(path) : "";
-    $("compact-path-text").textContent = control.title || "请选择文件夹";
+    $("compact-path-text").textContent = control.title || t("请选择文件夹");
     $("recent-destination").hidden = true;
     $("extract-location-here").checked = compact.location === "here";
     $("extract-location-custom").checked = compact.location === "custom";
@@ -1465,12 +1468,12 @@ function renderDestination() {
     $("extract-placement").value = here ? "folder" : "merge";
     $("extract-conflict").checked = here;
     $("compact-placement-note").textContent = here
-      ? "新建「" + visibleText($("output-name").value) + "」文件夹，同名时自动编号。"
-      : "保留原目录，跳过同名项。";
+      ? t("新建「") + visibleText($("output-name").value) + t("」文件夹，同名时自动编号。")
+      : t("保留原目录，跳过同名项。");
     $("start").disabled = !path;
     return;
   }
-  $("destination").textContent = path ? visibleText(path) : "请选择文件夹";
+  $("destination").textContent = path ? visibleText(path) : t("请选择文件夹");
   $("destination").title = path || "";
   recentDestinationOptions("recent-destination", path);
 }
@@ -1485,7 +1488,7 @@ function updateSourceDefaults() {
   let name = original.replace(archiveExtensions, "") || original;
   const extension = suffixes[$("create-format").value];
   const output = name.toLowerCase().endsWith(extension) ? name : name + extension;
-  if (first && operation.parent === dirname(first) && output.toLowerCase() === original.toLowerCase()) name += "-打包";
+  if (first && operation.parent === dirname(first) && output.toLowerCase() === original.toLowerCase()) name += t("-打包");
   $("output-name").value = name;
 }
 
@@ -1503,16 +1506,16 @@ function renderSources() {
   $("source-paging").hidden = pages === 1;
   $("source-prev").disabled = operation.sourcePage === 0;
   $("source-next").disabled = operation.sourcePage === pages - 1;
-  $("source-range").textContent = `${offset + 1}–${Math.min(offset + sourcePageSize, count)} / ${count.toLocaleString()} 项`;
+  $("source-range").textContent = t("{0}–{1} / {2} 项", offset + 1, Math.min(offset + sourcePageSize, count), count.toLocaleString(unizipLocale));
   $("sources").replaceChildren();
   if (quickCreateWindow) {
     $("source-drop-hint").hidden = count > 0;
-    $("quick-create-source-count").textContent = `${count.toLocaleString()} 项`;
+    $("quick-create-source-count").textContent = t("{0} 项", count.toLocaleString(unizipLocale));
   }
   for (const [index, path] of operation.sources.slice(offset, offset + sourcePageSize).entries()) {
     const label = element("span", "", visibleText(basename(path)));
     label.title = visibleText(path);
-    const remove = button("移除", "quiet", () => {
+    const remove = button(t("移除"), "quiet", () => {
       operation.sources.splice(offset + index, 1);
       updateSourceDefaults();
       renderSources();
@@ -1522,7 +1525,7 @@ function renderSources() {
       (remaining[Math.min(nextIndex, remaining.length - 1)] ?? $("add-files")).focus();
     });
     const item = element("li");
-    remove.setAttribute("aria-label", "移除 " + label.title);
+    remove.setAttribute("aria-label", t("移除 ") + label.title);
     if (quickCreateWindow) {
       item.append(icon("file"));
       remove.textContent = "";
@@ -1548,7 +1551,7 @@ function includeSources(paths) {
   const known = new Set(operation.sources);
   const added = [...new Set(paths)].filter(path => !known.has(path));
   if (!added.length) return;
-  if (known.size + added.length > 100000) return dialogError("一次最多添加 100,000 个压缩来源。");
+  if (known.size + added.length > 100000) return dialogError(t("一次最多添加 100,000 个压缩来源。"));
   operation.sources = [...operation.sources, ...added];
   operation.sourcePage = Math.floor((operation.sources.length - 1) / sourcePageSize);
   updateSourceDefaults();
@@ -1577,14 +1580,14 @@ function embeddedOutputName(path) {
   if (!path) return "";
   const name = basename(path);
   const dot = name.lastIndexOf(".");
-  return dot > 0 ? name.slice(0, dot) + "-内嵌" + name.slice(dot) : name + "-内嵌";
+  return dot > 0 ? name.slice(0, dot) + t("-内嵌") + name.slice(dot) : name + t("-内嵌");
 }
 
 function renderEmbeddedInputs() {
   const { carrier, archive } = state.operation;
   for (const [kind, path] of Object.entries({ carrier, archive })) {
     const field = $("embedded-" + kind + "-path");
-    field.textContent = path ? visibleText(basename(path)) : "未选择";
+    field.textContent = path ? visibleText(basename(path)) : t("未选择");
     field.title = path ? visibleText(path) : "";
   }
   $("start").disabled = !carrier || !archive;
@@ -1626,7 +1629,7 @@ function clearOperationError() {
   error.hidden = true;
   if (error.hasAttribute("data-name-conflict")) {
     error.removeAttribute("data-name-conflict");
-    if (state.operation?.mode === "extract") $("start").textContent = "开始解压";
+    if (state.operation?.mode === "extract") $("start").textContent = t("开始解压");
   }
 }
 
@@ -1646,12 +1649,12 @@ $("operation-form").addEventListener("submit", async (event) => {
   const extension = ["create", "convert"].includes(mode) ? suffixes[format] : mode === "revise" ? ".zip" : null;
   if (extension && name.trim() && !name.toLowerCase().endsWith(extension)) name += extension;
   if (state.picking || state.work || (mode === "create" && !$("preset-editor").hidden)) return;
-  if (mode === "create" && !operation.sources.length) return dialogError("请添加要压缩的文件或文件夹。", "add-files");
-  if (mode === "create_embedded" && (!operation.carrier || !operation.archive)) return dialogError("请选择载体文件和 ZIP。");
+  if (mode === "create" && !operation.sources.length) return dialogError(t("请添加要压缩的文件或文件夹。"), "add-files");
+  if (mode === "create_embedded" && (!operation.carrier || !operation.archive)) return dialogError(t("请选择载体文件和 ZIP。"));
   const mergeExtraction = mode === "extract" && $("extract-placement").value === "merge";
   if (["create", "create_embedded", "extract", "revise", "convert", "save_entry"].includes(mode)) {
-    if (!operation.parent) return dialogError("请选择输出位置。", "choose-destination");
-    if (!mergeExtraction && !name.trim()) return dialogError("请填写输出名称。", "output-name");
+    if (!operation.parent) return dialogError(t("请选择输出位置。"), "choose-destination");
+    if (!mergeExtraction && !name.trim()) return dialogError(t("请填写输出名称。"), "output-name");
   }
   const savedPassword = mode === "create" && !$("create-credential-option").hidden ? $("create-credential").value : "";
   const password = $("password-options").hidden || $("password-label").hidden || savedPassword ? null : $("password").value;
@@ -1669,7 +1672,7 @@ $("operation-form").addEventListener("submit", async (event) => {
     request = { mode, carrier: operation.carrier, archive: operation.archive, parent: operation.parent, name };
   } else if (mode === "convert") {
     const conversion = conversionSettings("convert");
-    if (!conversion) return dialogError("请选择输出保护方式。");
+    if (!conversion) return dialogError(t("请选择输出保护方式。"));
     Object.assign(request, { parent: operation.parent, name, conversion });
   } else if (mode === "extract") {
     if ($("dialog-error").hasAttribute("data-name-conflict")) {
@@ -1692,36 +1695,36 @@ $("operation-form").addEventListener("submit", async (event) => {
     const action = $("edit-operation").value;
     let edit = { operation: action };
     if (action === "add") {
-      if (!operation.sources.length) return dialogError("请添加文件或文件夹。");
+      if (!operation.sources.length) return dialogError(t("请添加文件或文件夹。"));
       Object.assign(edit, { sources: operation.sources, directory: operation.folder });
     } else if (action === "rename") {
       const target = operation.revisionTarget;
       const newName = $("rename").value;
-      if (!target || !newName.trim()) return dialogError("请输入新名称。");
+      if (!target || !newName.trim()) return dialogError(t("请输入新名称。"));
       edit = target.kind === "directory"
         ? { operation: "rename_folder", directory: target.path, name: newName }
         : { operation: "rename", entry: target, name: newName };
     } else if (action === "move") {
       const target = operation.revisionTarget;
-      if (!target) return dialogError("请选择一个文件或目录。");
+      if (!target) return dialogError(t("请选择一个文件或目录。"));
       const typed = $("move-directory").value.replaceAll("\\", "/").replace(/\/+$/, "");
       const normalized = typed.normalize("NFC");
       const directory = state.folders.has(typed) ? typed : [...state.folders.keys()]
         .find(path => path.normalize("NFC") === normalized);
-      if (directory === undefined) return dialogError("请选择归档内已有的目录。");
+      if (directory === undefined) return dialogError(t("请选择归档内已有的目录。"));
       Object.assign(edit, {
         directory,
         target: target.kind === "directory" ? { kind: "directory", path: target.path } : { kind: "file", entry: target },
       });
     } else if (action === "create_folder") {
       const folder = $("new-folder-name").value;
-      if (!folder.trim()) return dialogError("请输入目录名称。");
+      if (!folder.trim()) return dialogError(t("请输入目录名称。"));
       Object.assign(edit, { directory: operation.folder, name: folder });
     } else if (action === "replace") {
-      if (!operation.replacement) return dialogError("请选择替换文件。");
+      if (!operation.replacement) return dialogError(t("请选择替换文件。"));
       Object.assign(edit, { entry: operation.revisionTarget, source: operation.replacement });
     } else if (action === "remove") {
-      if (!operation.selection?.length) return dialogError("请选择要移除的条目。");
+      if (!operation.selection?.length) return dialogError(t("请选择要移除的条目。"));
       edit.entries = operation.selection;
     }
     Object.assign(request, { parent: operation.parent, name, stamp: operation.stamp, edit });
@@ -1755,10 +1758,10 @@ $("operation-form").addEventListener("submit", async (event) => {
     if (mode === "create") {
       const split = result.type === "split_archive";
       if (quickCreateWindow) $("quick-create-archive-name").textContent = visibleText(basename(result.path));
-      const volumes = split ? ` · ${result.volumes} 卷` : "";
-      const sizes = `原始 ${size(result.bytes)} → 归档 ${size(result.archive_bytes)}`;
-      status(`压缩完成 · ${result.files.toLocaleString()} 个文件${volumes} · ${sizes}${archiveSizeChange(result.archive_bytes, result.bytes)}${downloadMarkNote(result)}`,
-        false, true, split ? result.first_volume : result.path, split ? "打开首卷" : "打开压缩包");
+      const volumes = split ? t(" · {0} 卷", result.volumes) : "";
+      const sizes = t("原始 {0} → 归档 {1}", size(result.bytes), size(result.archive_bytes));
+      status(t("压缩完成 · {0} 个文件{1} · {2}{3}{4}", result.files.toLocaleString(unizipLocale), volumes, sizes, archiveSizeChange(result.archive_bytes, result.bytes), downloadMarkNote(result)),
+        false, true, split ? result.first_volume : result.path, split ? t("打开首卷") : t("打开压缩包"));
       return;
     }
     if (mode === "preview") {
@@ -1766,13 +1769,13 @@ $("operation-form").addEventListener("submit", async (event) => {
       return;
     }
     if (mode === "create_embedded") {
-      status(`内嵌 ZIP 已创建 · ${visibleText(basename(result.path))} · ${size(result.bytes)}${downloadMarkNote(result)}`,
-        false, true, result.path, "打开内嵌 ZIP");
+      status(t("内嵌 ZIP 已创建 · {0} · {1}{2}", visibleText(basename(result.path)), size(result.bytes), downloadMarkNote(result)),
+        false, true, result.path, t("打开内嵌 ZIP"));
       return;
     }
-    const label = { create: "压缩完成", extract: "解压完成", test: request.selection ? "所选文件校验完成" : "校验完成", save_entry: "文件已保存", revise: "ZIP 副本已保存", convert: "转换完成" }[mode];
+    const label = { create: t("压缩完成"), extract: t("解压完成"), test: request.selection ? t("所选文件校验完成") : t("校验完成"), save_entry: t("文件已保存"), revise: t("ZIP 副本已保存"), convert: t("转换完成") }[mode];
     const output = ["extract", "save_entry"].includes(mode) && result.path ? " · " + visibleText(basename(result.path)) : "";
-    status(`${label}${output} · ${result.files.toLocaleString()} 个文件 · ${size(result.bytes)}${result.skipped ? " · 跳过 " + result.skipped + " 项" : ""}${downloadMarkNote(result)}`,
+    status(t("{0}{1} · {2} 个文件 · {3}{4}{5}", label, output, result.files.toLocaleString(unizipLocale), size(result.bytes), result.skipped ? t(" · 跳过 ") + result.skipped + t(" 项") : "", downloadMarkNote(result)),
       false, Boolean(result.path), ["create", "revise", "convert"].includes(mode) ? result.path : null);
   } catch (error) {
     status(message(error), error?.code !== "cancelled");
@@ -1796,9 +1799,9 @@ $("operation-form").addEventListener("submit", async (event) => {
       if (nameConflict) {
         const note = $("dialog-error");
         note.setAttribute("data-name-conflict", "");
-        const subject = request.placement === "folder" ? "「" + visibleText(name) + "」" : "同名项目";
-        note.replaceChildren(icon("alert"), element("span", "", subject + "已存在，保留两份会自动编号。"));
-        $("start").textContent = "保留两份并解压";
+        const subject = request.placement === "folder" ? "「" + visibleText(name) + "」" : t("同名项目");
+        note.replaceChildren(icon("alert"), element("span", "", subject + t("已存在，保留两份会自动编号。")));
+        $("start").textContent = t("保留两份并解压");
         $("start").focus();
       }
       if (operation.quick || revealPassword) {
@@ -1961,7 +1964,7 @@ async function loadChoices() {
     if (!$("operation").open || state.operation !== operation) return;
     if (operation.mode === "create") {
       const select = $("create-credential");
-      select.replaceChildren(new Option("不选用", ""), ...credentials.map(({ id, label }) => new Option(visibleText(label), id)));
+      select.replaceChildren(new Option(t("不选用"), ""), ...credentials.map(({ id, label }) => new Option(visibleText(label), id)));
       updateCreateOptions();
       return;
     }
@@ -1984,12 +1987,12 @@ function renderVault() {
   const notice = $("vault-state");
   notice.hidden = !state.vaultLoading && !state.vaultError && state.credentials.length > 0;
   notice.classList.toggle("error", Boolean(state.vaultError));
-  notice.textContent = state.vaultLoading ? "正在读取密码字典…" : state.vaultError || "暂无保存的密码";
+  notice.textContent = state.vaultLoading ? t("正在读取密码字典…") : state.vaultError || t("暂无保存的密码");
   $("vault-retry").hidden = !state.vaultError || state.vaultLoading;
   $("vault-add").disabled = state.vaultLoading || Boolean(state.vaultError);
   for (const credential of state.credentials) {
-    const remove = button("删除", "quiet", async () => {
-      if (!window.confirm(`从密码字典删除“${credential.label}”？`)) return;
+    const remove = button(t("删除"), "quiet", async () => {
+      if (!window.confirm(t("从密码字典删除“{0}”？", credential.label))) return;
       remove.disabled = true;
       try { state.credentials = await native("vault_remove", { id: credential.id }); renderVault(); }
       catch (error) { status(message(error), true); }
@@ -2024,7 +2027,7 @@ $("vault-retry").addEventListener("click", refreshVault);
 function canDismissVault() {
   if (state.vaultSaving) return false;
   const changed = $("vault-label").value !== "" || $("vault-password").value !== "";
-  return !changed || window.confirm("放弃尚未保存的密码条目？");
+  return !changed || window.confirm(t("放弃尚未保存的密码条目？"));
 }
 
 for (const id of ["close-vault", "dismiss-vault"]) {
@@ -2050,7 +2053,7 @@ $("vault-form").addEventListener("submit", async (event) => {
     state.credentials = await native("vault_add", { label: $("vault-label").value, password });
     $("vault-dialog").close();
     renderVault();
-    status("密码已保存到系统钥匙串");
+    status(t("密码已保存到系统钥匙串"));
   } catch (error) {
     $("vault-error").textContent = message(error);
     $("vault-error").hidden = false;
@@ -2066,7 +2069,7 @@ $("new").addEventListener("click", () => showOperation("create"));
 $("new-more").addEventListener("click", () => {
   if (state.picking || modalOpen()) return;
   entryMenu.open($("new-more"), [
-    { label: "创建内嵌 ZIP…", glyph: "layers", run: () => showOperation("create_embedded") },
+    { label: t("创建内嵌 ZIP…"), glyph: "layers", run: () => showOperation("create_embedded") },
   ]);
 });
 $("choose-embedded-carrier").addEventListener("click", () => chooseEmbeddedInput("carrier"));
@@ -2087,12 +2090,12 @@ $("outer-archive").addEventListener("click", returnToOuter);
 $("extract").addEventListener("click", () => showOperation("extract", null, "popover"));
 $("extract-more").addEventListener("click", () => {
   if (state.picking || modalOpen()) return;
-  const scope = state.selected.size ? "所选" : "";
+  const scope = state.selected.size ? t("所选") : "";
   entryMenu.open($("extract-more"), [
-    { label: "解压设置…", glyph: "settings", run: () => showOperation("extract") },
-    { label: `立即解压${scope}到当前文件夹`, glyph: "folder", run: () => showOperation("extract", null, "folder") },
-    { label: `立即智能解压${scope}`, glyph: "download", run: () => showOperation("extract", null, "smart") },
-    { label: `合并${scope}到已有目录…`, glyph: "folder-open", run: () => showOperation("extract", null, "merge") },
+    { label: t("解压设置…"), glyph: "settings", run: () => showOperation("extract") },
+    { label: t("立即解压{0}到当前文件夹", scope), glyph: "folder", run: () => showOperation("extract", null, "folder") },
+    { label: t("立即智能解压{0}", scope), glyph: "download", run: () => showOperation("extract", null, "smart") },
+    { label: t("合并{0}到已有目录…", scope), glyph: "folder-open", run: () => showOperation("extract", null, "merge") },
   ]);
 });
 $("test").addEventListener("click", () => showOperation("test"));
@@ -2212,22 +2215,22 @@ function showIntegrationGuide() {
   integrationGuide.showModal();
 }
 const integrationDescriptions = {
-  macos: "在访达的「快速操作」或「服务」中，为文件夹添加「用 UniZip 压缩」，为压缩包添加「用 UniZip 打开」「用 UniZip 解压到当前文件夹」和「用 UniZip 解压到…」。解压到当前文件夹时，进度面板会在完成后自动关闭。",
-  windows: "Windows 11 中可选中文件或文件夹，右键选择「UniZip → 压缩到…」。选中归档时还可打开或解压。「解压到当前文件夹」会在每个压缩包旁新建目录。双击打开方式可在 Windows 默认应用中选择。",
-  linux: "在文件管理器的「打开方式」中添加「用 UniZip 解压」。",
+  macos: t("在访达的「快速操作」或「服务」中，为文件夹添加「用 UniZip 压缩」，为压缩包添加「用 UniZip 打开」「用 UniZip 解压到当前文件夹」和「用 UniZip 解压到…」。解压到当前文件夹时，进度面板会在完成后自动关闭。"),
+  windows: t("Windows 11 中可选中文件或文件夹，右键选择「UniZip → 压缩到…」。选中归档时还可打开或解压。「解压到当前文件夹」会在每个压缩包旁新建目录。双击打开方式可在 Windows 默认应用中选择。"),
+  linux: t("在文件管理器的「打开方式」中添加「用 UniZip 解压」。"),
 };
 
 function renderIntegration() {
   const label = $("integration-state");
-  label.textContent = integrationBusy ? "正在更新…" : !integration ? "无法读取注册状态"
-    : integration.classic_only && integration.enabled ? "已启用传统右键菜单"
-    : integration.partial ? "部分已注册" : integration.enabled ? (integration.platform === "macos" ? "已添加到系统" : "已注册") : "未注册";
-  const description = integration?.classic_only ? "此构建仅提供「显示更多选项」中的 UniZip 命令。一级菜单需要已签名的扩展。" : integrationDescriptions[integration?.platform];
+  label.textContent = integrationBusy ? t("正在更新…") : !integration ? t("无法读取注册状态")
+    : integration.classic_only && integration.enabled ? t("已启用传统右键菜单")
+    : integration.partial ? t("部分已注册") : integration.enabled ? (integration.platform === "macos" ? t("已添加到系统") : t("已注册")) : t("未注册");
+  const description = integration?.classic_only ? t("此构建仅提供「显示更多选项」中的 UniZip 命令。一级菜单需要已签名的扩展。") : integrationDescriptions[integration?.platform];
   if (description) $("integration-description").textContent = description;
   const toggle = $("integration-toggle");
   toggle.hidden = !integration;
   toggle.disabled = integrationBusy;
-  toggle.textContent = integration?.partial ? "启用全部" : integration?.enabled ? "关闭" : "开启";
+  toggle.textContent = integration?.partial ? t("启用全部") : integration?.enabled ? t("关闭") : t("开启");
   $("integration-disable").hidden = !integration?.partial;
   $("integration-disable").disabled = integrationBusy;
   $("integration-retry").hidden = Boolean(integration) || integrationBusy;
@@ -2236,7 +2239,7 @@ function renderIntegration() {
   $("archive-defaults").hidden = integration?.platform !== "windows" || !(integration.enabled || integration.partial);
   $("archive-defaults").disabled = integrationBusy;
   if (integration?.platform === "windows" && integration.supported_formats) {
-    $("archive-defaults").textContent = `默认应用（${integration.default_formats}/${integration.supported_formats}）…`;
+    $("archive-defaults").textContent = t("默认应用（{0}/{1}）…", integration.default_formats, integration.supported_formats);
   }
   for (const id of ["menu-certificate", "dialog-menu-certificate"]) {
     $(id).hidden = !integration?.has_menu_certificate;
@@ -2260,9 +2263,9 @@ function showIntegrationConsent(fromSettings = false) {
   if (modalOpen()) return;
   integrationConsentFromSettings = fromSettings;
   $("integration-consent").textContent = $("integration-description").textContent;
-  $("integration-title").textContent = integration.partial ? "启用全部右键操作？" : "启用右键菜单？";
-  $("integration-later").textContent = fromSettings ? "取消" : integration.partial ? "保留已有操作" : "暂不启用";
-  $("integration-enable").textContent = integration.partial ? "启用全部" : "启用";
+  $("integration-title").textContent = integration.partial ? t("启用全部右键操作？") : t("启用右键菜单？");
+  $("integration-later").textContent = fromSettings ? t("取消") : integration.partial ? t("保留已有操作") : t("暂不启用");
+  $("integration-enable").textContent = integration.partial ? t("启用全部") : t("启用");
   integrationDialog.showModal();
 }
 
@@ -2327,7 +2330,7 @@ integrationDialog.addEventListener("close", drainPending);
 $("integration-guide-open").addEventListener("click", showIntegrationGuide);
 for (const id of ["menu-certificate", "dialog-menu-certificate"]) {
   $(id).addEventListener("click", async () => {
-    if (!window.confirm("仅在信任此测试版时安装。请在证书窗口点「安装证书」，选择「本地计算机 → 将所有的证书都放入下列存储 → 受信任人」。这会影响这台电脑的所有用户。完成后回到 UniZip 启用菜单。")) return;
+    if (!window.confirm(t("仅在信任此测试版时安装。请在证书窗口点「安装证书」，选择「本地计算机 → 将所有的证书都放入下列存储 → 受信任人」。这会影响这台电脑的所有用户。完成后回到 UniZip 启用菜单。"))) return;
     $(id).disabled = true;
     try { await native("open_menu_certificate"); }
     catch (problem) { integrationError(message(problem, true)); }
@@ -2390,6 +2393,45 @@ function runCommand(command) {
     $("search").focus();
     $("search").select();
   }
+}
+
+$("language").addEventListener("change", async () => {
+  const control = $("language");
+  const error = $("language-error");
+  const selected = control.value;
+  error.hidden = true;
+  if (state.work || state.opening || state.picking || modalOpen() || integrationBusy || state.vaultSaving) {
+    control.value = languagePreference;
+    error.textContent = t("请稍候，当前任务完成后再切换语言。");
+    error.hidden = false;
+    return;
+  }
+  control.disabled = true;
+  try {
+    if (tauri) await native("set_interface_language", { language: selected });
+    else localStorage.setItem(LANGUAGE_KEY, selected);
+    try {
+      if (tauri) sessionStorage.setItem(LANGUAGE_KEY, selected);
+      sessionStorage.setItem("unizip-return-to-settings", "1");
+    }
+    catch { /* storage is optional */ }
+    location.reload();
+  } catch (problem) {
+    control.value = languagePreference;
+    error.textContent = message(problem);
+    error.hidden = false;
+    control.disabled = false;
+  }
+});
+
+function restoreInitialView() {
+  try {
+    if (sessionStorage.getItem("unizip-return-to-settings") === "1") {
+      sessionStorage.removeItem("unizip-return-to-settings");
+      return "settings";
+    }
+  } catch { /* storage is optional */ }
+  return "work";
 }
 
 const systemAppearance = matchMedia("(prefers-color-scheme: dark)");
@@ -2489,7 +2531,7 @@ async function dismissQuickCreate() {
 }
 
 function setupQuickCreate() {
-  const summary = element("summary", "", "高级选项");
+  const summary = element("summary", "", t("高级选项"));
   const detail = element("details", "quick-create-advanced");
   detail.id = "quick-create-advanced";
   const fields = element("div", "quick-create-fields");
@@ -2505,7 +2547,7 @@ function setupQuickCreate() {
   const sourceCount = element("span", "selection-note");
   sourceCount.id = "quick-create-source-count";
   const sourceList = element("div", "quick-create-source-list");
-  $("source-drop-hint").textContent = "拖放文件或文件夹";
+  $("source-drop-hint").textContent = t("拖放文件或文件夹");
   const sourceButtons = sources.querySelector(".input-buttons");
   sourceHeader.append(caption, sourceCount);
   sourceList.append($("source-drop-hint"), $("sources"), $("source-paging"));
@@ -2516,8 +2558,8 @@ function setupQuickCreate() {
   const settingsFields = element("div", "quick-create-settings-fields");
   const destination = $("destination-options");
   destination.prepend($("output-name-option"));
-  $("choose-destination").textContent = "更改…";
-  $("choose-destination").setAttribute("aria-label", "选择保存文件夹");
+  $("choose-destination").textContent = t("更改…");
+  $("choose-destination").setAttribute("aria-label", t("选择保存文件夹"));
   settingsFields.append($("create-options"), destination, detail);
   settings.append(settingsFields, $("dialog-error"));
   layout.append(sources, settings);
@@ -2534,14 +2576,14 @@ function setupQuickCreate() {
   const progress = element("progress", "");
   progress.id = "quick-create-progress";
   progress.max = 1;
-  progress.setAttribute("aria-label", "压缩进度");
+  progress.setAttribute("aria-label", t("压缩进度"));
   const current = element("p", "selection-note");
   current.id = "quick-create-current";
   const detailRow = element("div", "quick-create-task-detail");
   detailRow.append($("activity-title"), $("activity-detail"), current);
   $("activity").replaceChildren(progress, detailRow);
   $("quick-create-result").append(statusBar);
-  statusBar.querySelector(".status-actions").append(button("关闭", "button secondary quick-create-close", dismissQuickCreate));
+  statusBar.querySelector(".status-actions").append(button(t("关闭"), "button secondary quick-create-close", dismissQuickCreate));
   new ResizeObserver(syncQuickCreateProgress).observe(progress);
 }
 
@@ -2567,11 +2609,11 @@ function updateQuickCreateProgress({ files, bytes, total_bytes, path }) {
   if (ratio === null) progress.removeAttribute("value");
   else progress.value = ratio;
   $("quick-create-percent").textContent = ratio === null ? "" : `${Math.floor(ratio * 100)}%`;
-  $("activity-title").textContent = ratio === 1 ? "正在完成…" :
-    total_bytes === undefined && path ? visibleText(path) : "正在压缩…";
+  $("activity-title").textContent = ratio === 1 ? t("正在完成…") :
+    total_bytes === undefined && path ? visibleText(path) : t("正在压缩…");
   $("activity-title").hidden = knownTotal && ratio < 1;
   $("activity-detail").textContent = knownTotal && ratio < 1
-    ? `${files.toLocaleString()} 项 · ${size(bytes)} / ${size(total_bytes)}`
+    ? t("{0} 项 · {1} / {2}", files.toLocaleString(unizipLocale), size(bytes), size(total_bytes))
     : "";
   $("quick-create-current").textContent = knownTotal && ratio < 1 && path ? " · " + visibleText(path) : "";
   $("quick-create-current").title = $("quick-create-current").textContent;
@@ -2595,9 +2637,9 @@ async function connect() {
       return;
     }
     properties.update(payload);
-    $("activity-detail").textContent = `${payload.files.toLocaleString()} 项 · ${size(payload.bytes)} · ${visibleText(payload.path)}`;
+    $("activity-detail").textContent = t("{0} 项 · {1} · {2}", payload.files.toLocaleString(unizipLocale), size(payload.bytes), visibleText(payload.path));
   });
-  await tauri.event.listen("unizip-drag-error", ({ payload }) => status(payload, true));
+  await tauri.event.listen("unizip-drag-error", ({ payload }) => status(translateNative(payload), true));
   await tauri.event.listen("tauri://drag-drop", ({ payload }) => {
     clearDropHighlight();
     if (explorerDragging) return;
@@ -2612,8 +2654,8 @@ async function connect() {
   }
   await tauri.event.listen("tauri://drag-leave", clearDropHighlight);
   if (!quickCreateWindow) {
-    native("decoder_isolation").then(text => { $("decoder-isolation").textContent = text; },
-      () => { $("decoder-isolation").textContent = "无法读取解码进程隔离状态。"; });
+    native("decoder_isolation").then(text => { $("decoder-isolation").textContent = translateNative(text); },
+      () => { $("decoder-isolation").textContent = t("无法读取解码进程隔离状态。"); });
     await loadIntegration(true);
   }
   await receiveInOrder();
@@ -2630,7 +2672,7 @@ if (quickCreateWindow) setupQuickCreate();
 else {
   recents();
   breadcrumbs();
-  show("work");
+  show(restoreInitialView());
   initializeVersionDisplay();
 }
 connect().catch((error) => status(message(error), true));

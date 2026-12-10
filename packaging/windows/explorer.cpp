@@ -9,19 +9,60 @@
 
 struct Action {
     CLSID id;
-    PCWSTR label;
     PCWSTR flag;
 };
 
 static const Action menu = {
-    {0x29dff345,0xb98c,0x4728,{0xb9,0xc4,0x46,0xe2,0x33,0x1b,0xf8,0x11}}, L"UniZip", nullptr
+    {0x29dff345,0xb98c,0x4728,{0xb9,0xc4,0x46,0xe2,0x33,0x1b,0xf8,0x11}}, nullptr
 };
 static const Action actions[] = {
-    {{0x29dff344,0xb98c,0x4728,{0xb9,0xc4,0x46,0xe2,0x33,0x1b,0xf8,0x11}}, L"压缩到…", L"--create-from-selection "},
-    {{0x29dff341,0xb98c,0x4728,{0xb9,0xc4,0x46,0xe2,0x33,0x1b,0xf8,0x11}}, L"用 UniZip 打开", L""},
-    {{0x29dff342,0xb98c,0x4728,{0xb9,0xc4,0x46,0xe2,0x33,0x1b,0xf8,0x11}}, L"解压到当前文件夹", L"--extract-here "},
-    {{0x29dff343,0xb98c,0x4728,{0xb9,0xc4,0x46,0xe2,0x33,0x1b,0xf8,0x11}}, L"解压到…", L"--extract-to "},
+    {{0x29dff344,0xb98c,0x4728,{0xb9,0xc4,0x46,0xe2,0x33,0x1b,0xf8,0x11}}, L"--create-from-selection "},
+    {{0x29dff341,0xb98c,0x4728,{0xb9,0xc4,0x46,0xe2,0x33,0x1b,0xf8,0x11}}, L""},
+    {{0x29dff342,0xb98c,0x4728,{0xb9,0xc4,0x46,0xe2,0x33,0x1b,0xf8,0x11}}, L"--extract-here "},
+    {{0x29dff343,0xb98c,0x4728,{0xb9,0xc4,0x46,0xe2,0x33,0x1b,0xf8,0x11}}, L"--extract-to "},
 };
+
+struct MenuLabels {
+    PCWSTR language;
+    PCWSTR titles[ARRAYSIZE(actions)];
+};
+
+static bool startsWithLanguage(PCWSTR tag, PCWSTR language) {
+    const auto length = wcslen(language);
+    return !_wcsnicmp(tag, language, length) &&
+        (tag[length] == L'-' || tag[length] == L'\0');
+}
+
+static const MenuLabels& menuLabels() {
+    static const MenuLabels labels[] = {
+#include "explorer-locales.inc"
+    };
+    static const MenuLabels& selected = []() -> const MenuLabels& {
+        wchar_t buffer[1024] = {};
+        ULONG count = 0;
+        ULONG length = ARRAYSIZE(buffer);
+        if (GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, buffer, &length)) {
+            for (auto tag = buffer; *tag; tag += wcslen(tag) + 1) {
+                PCWSTR code = tag;
+                if (startsWithLanguage(tag, L"zh")) {
+                    const bool traditional = startsWithLanguage(tag, L"zh-Hant") ||
+                        startsWithLanguage(tag, L"zh-TW") ||
+                        startsWithLanguage(tag, L"zh-HK") ||
+                        startsWithLanguage(tag, L"zh-MO");
+                    code = traditional ? L"zh-TW" : L"zh-CN";
+                }
+                for (const auto& locale : labels) {
+                    if (startsWithLanguage(code, locale.language)) return locale;
+                }
+            }
+        }
+        for (const auto& locale : labels) {
+            if (!_wcsicmp(locale.language, L"en")) return locale;
+        }
+        return labels[0];
+    }();
+    return selected;
+}
 
 static HMODULE module;
 static LONG active;
@@ -127,7 +168,7 @@ class Command final : public Object<IExplorerCommand> {
 public:
     explicit Command(const Action& action) : action(action) {}
     HRESULT STDMETHODCALLTYPE GetTitle(IShellItemArray*, PWSTR* title) override {
-        return SHStrDupW(action.label, title);
+        return SHStrDupW(&action == &menu ? L"UniZip" : menuLabels().titles[&action - actions], title);
     }
     HRESULT STDMETHODCALLTYPE GetIcon(IShellItemArray*, PWSTR* icon) override try {
         if (!icon) return E_POINTER;

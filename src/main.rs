@@ -19,6 +19,8 @@ mod reports;
 
 #[cfg(feature = "desktop")]
 mod desktop;
+#[cfg(any(feature = "desktop", windows, all(test, target_os = "macos")))]
+mod localization;
 
 #[cfg(any(feature = "desktop", windows, test))]
 mod shell_integration;
