@@ -6,7 +6,8 @@
       ".engine/runtime/explorer/": "",
       ".engine/runtime/archive.dll": "archive.dll",
       ".engine/runtime/unizip7.dll": "unizip7.dll",
-      ".engine/runtime/licenses/": "licenses/"
+      ".engine/runtime/licenses/": "licenses/",
+      "LICENSE": "licenses/UniZip.txt"
     },
     "targets": ["msi", "nsis"],
     "fileAssociations": [],

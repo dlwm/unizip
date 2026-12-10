@@ -3,7 +3,8 @@
     "resources": {
       ".engine/runtime/libarchive.so.13": "libarchive.so.13",
       ".engine/runtime/unizip7.so": "unizip7.so",
-      ".engine/runtime/licenses/": "licenses/"
+      ".engine/runtime/licenses/": "licenses/",
+      "LICENSE": "licenses/UniZip.txt"
     },
     "targets": [
       "deb",

@@ -23,6 +23,7 @@ mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
 cp "$binary" "$bundle/Contents/MacOS/unizip"
 cp .engine/runtime/{libarchive,unizip7}.dylib "$bundle/Contents/Resources/"
 cp -R .engine/runtime/licenses "$bundle/Contents/Resources/"
+cp LICENSE "$bundle/Contents/Resources/licenses/UniZip.txt"
 cp icons/icon.icns "$bundle/Contents/Resources/"
 version="$(python3 - "$bundle/Contents/Info.plist" <<'PY'
 import json

@@ -18,7 +18,7 @@ COPY native/ native/
 COPY scripts/ scripts/
 RUN scripts/prepare-engines.sh
 
-COPY Cargo.toml Cargo.lock build.rs tauri.conf.json tauri.linux.conf.json ./
+COPY LICENSE Cargo.toml Cargo.lock build.rs tauri.conf.json tauri.linux.conf.json ./
 COPY capabilities/ capabilities/
 COPY icons/ icons/
 COPY packaging/ packaging/
