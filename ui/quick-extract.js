@@ -5,6 +5,9 @@ function createQuickExtractDialog() {
   const form = $("quick-extract-form");
   const advanced = $("quick-extract-advanced");
   const encoding = $("quick-extract-encoding");
+  const newFolder = $("quick-extract-new-folder");
+  const conflict = $("quick-extract-merge-conflict");
+  conflict.replaceChildren(...Array.from($("extract-merge-conflict").options, option => option.cloneNode(true)));
   const password = $("quick-extract-password");
   const credential = $("quick-extract-credential");
   encoding.replaceChildren(...Array.from($("encoding").options, option => option.cloneNode(true)));
@@ -17,6 +20,19 @@ function createQuickExtractDialog() {
   function feedback(text = "") {
     $("quick-extract-error").textContent = text;
     $("quick-extract-error").hidden = !text;
+  }
+
+  function isComplete(result) {
+    return result?.status === "completed" || (result?.status === "merged" && !result.error);
+  }
+
+  function renderPolicy() {
+    const merge = !newFolder.checked;
+    $("quick-extract-merge-option").hidden = !merge;
+    $("quick-extract-policy-note").textContent = merge
+      ? [t("内容直接写入所选目录。同名文件夹会合并。"),
+          extractionMergeWarning(conflict.value)].filter(Boolean).join(" ")
+      : t("每个归档新建同名文件夹，同名时自动编号。");
   }
 
   function render() {
@@ -36,7 +52,8 @@ function createQuickExtractDialog() {
     $("quick-extract-cancel").hidden = !running;
     $("quick-extract-close").disabled = running || picking;
     $("quick-extract-reveal").hidden = running || !output;
-    advanced.hidden = !remaining.length;
+    $("quick-extract-options").hidden = !remaining.length;
+    renderPolicy();
   }
 
   async function chooseDestination() {
@@ -80,23 +97,24 @@ function createQuickExtractDialog() {
     try {
       const result = await perform({
         mode: "batch_extract", sources: job.remaining, parent: job.parent,
-        encoding: encoding.value, placement: "merge", layout: "preserve",
-        merge_conflict: "skip", keep_both: false,
+        encoding: encoding.value, placement: newFolder.checked ? "folder" : "merge", layout: "preserve",
+        merge_conflict: conflict.value, keep_both: newFolder.checked,
       }, entered, credential.value ? [credential.value] : []);
       for (const item of result.items) job.results.set(item.source, item.result);
-      job.remaining = job.paths.filter(path => {
-        const item = job.results.get(path);
-        return item?.status !== "merged" || Boolean(item.error);
-      });
+      job.remaining = job.paths.filter(path => !isComplete(job.results.get(path)));
       const all = [...job.results.values()];
-      const completed = all.filter(item => item.status === "merged" && !item.error).length;
+      const completed = all.filter(isComplete).length;
       const files = all.reduce((sum, item) => sum + (item.files || 0), 0);
       const skipped = all.reduce((sum, item) => sum + (item.skipped || 0), 0);
+      const overwritten = all.reduce((sum, item) => sum + (item.overwritten || 0), 0);
+      const renamed = all.reduce((sum, item) => sum + (item.renamed || 0), 0);
       output = all.findLast(item => item.path)?.path ?? null;
-      if (output) rememberDestination(output);
+      if (output) rememberDestination(job.parent);
       const line = job.remaining.length === 0 ? t("解压完成") : completed ? t("部分完成") : t("解压未完成");
       const detail = files ? line + " · " + files.toLocaleString(unizipLocale) + t(" 个文件") : line;
       const resultText = detail + (skipped ? t(" · 跳过 ") + skipped.toLocaleString(unizipLocale) + t(" 项") : "")
+        + (overwritten ? t(" · 覆盖 ") + overwritten.toLocaleString(unizipLocale) + t(" 个") : "")
+        + (renamed ? t(" · 自动改名 ") + renamed.toLocaleString(unizipLocale) + t(" 个") : "")
         + downloadMarkNote({ source_mark_unavailable: all.some(item => item.source_mark_unavailable) });
       $("quick-extract-progress").textContent = resultText;
       status(resultText, job.remaining.length > 0, Boolean(output));
@@ -126,6 +144,9 @@ function createQuickExtractDialog() {
     event.preventDefault();
     void run();
   });
+  for (const control of [newFolder, conflict]) {
+    control.addEventListener("change", renderPolicy);
+  }
   $("quick-extract-pick").addEventListener("click", chooseDestination);
   $("quick-extract-close").addEventListener("click", () => dialog.close());
   $("quick-extract-reveal").addEventListener("click", () => $("reveal").click());
@@ -161,6 +182,7 @@ function createQuickExtractDialog() {
     form.reset();
     advanced.open = false;
     encoding.value = "auto";
+    conflict.value = "skip";
     credential.replaceChildren(new Option(t("不选用"), ""));
     $("quick-extract-credential-label").hidden = true;
     $("quick-extract-title").textContent = t("解压到…");

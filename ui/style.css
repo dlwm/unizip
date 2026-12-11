@@ -235,12 +235,35 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .main, .workspace, .panel { min-width: 0; min-height: 0; }
 .main { display: grid; grid-template-rows: minmax(0, 1fr); }
 .workspace { position: relative; display: flex; flex-direction: column; }
-.zip-drop-hint { display: none; }
-#file-list.drop-to-zip { outline: 2px dashed var(--accent); outline-offset: -3px; }
-#file-list.drop-to-zip + .zip-drop-hint {
-  display: block; position: absolute; bottom: 40px; left: 50%; transform: translateX(-50%); z-index: 3;
-  padding: 4px 10px; border: 1px solid var(--accent); border-radius: 4px;
-  color: var(--accent); background: var(--strip); pointer-events: none; white-space: nowrap;
+.archive-drop-targets {
+  position: absolute;
+  inset-inline: 10px;
+  bottom: 39px;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--strip);
+}
+.archive-drop-target {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 5px 8px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 4px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.archive-drop-target.drop-active {
+  border-color: var(--accent);
+  background: var(--accent-fill);
+  color: var(--accent);
 }
 .workspace.dragging::after {
   content: "";
@@ -559,21 +582,13 @@ dialog::backdrop { background: var(--backdrop); }
 #operation-form > .dialog-body, #operation #destination-options { grid-template-columns: minmax(0, 1fr); }
 #operation #choose-destination { flex: none; }
 #operation[data-anchored] .dialog-footer { padding: 4px 14px 12px; }
-#operation[data-anchored] .field-caption, #compact-extract-mode legend { color: var(--muted); font-size: 12px; font-weight: 500; }
-#operation .dialog-heading #operation-scope-option { display: flex; max-width: 60%; min-width: 0; margin-inline-start: auto; }
-#operation .dialog-heading #operation-scope-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-#operation .dialog-heading #operation-scope {
-  max-width: 100%; border: 1px solid transparent; border-radius: 4px;
-  background-color: transparent; color: var(--muted); font-size: 12px; text-overflow: ellipsis; cursor: pointer;
+#operation[data-anchored] .field-caption { color: var(--muted); font-size: 12px; font-weight: 500; }
+#operation .dialog-heading #operation-scope-option {
+  display: flex; align-items: center; gap: 7px; max-width: 60%; min-width: 0;
+  margin-inline-start: auto; color: var(--muted); font-size: 12px; cursor: pointer;
 }
-#operation .dialog-heading #operation-scope:hover { background-color: var(--hover); color: var(--ink); }
-#compact-extract-mode { border: 0; margin: 5px 0 0; padding: 0; min-width: 0; }
-#compact-extract-mode legend { padding: 0 0 2px; color: var(--muted); font-size: 12px; }
-#compact-extract-mode label { flex-direction: row; align-items: center; gap: 7px; min-height: 24px; font-weight: 400; }
-#compact-extract-mode .selection-note { margin-top: 3px; font-size: 11px; }
-#operation-scope-option { flex-direction: row; align-items: center; gap: 8px; }
-#operation-scope-label { flex: none; }
-#operation-scope { flex: 1; min-width: 0; }
+#operation .dialog-heading #operation-scope-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#operation-scope { flex: none; }
 #compact-destination-control {
   display: flex;
   flex-direction: row;
@@ -657,7 +672,10 @@ summary { color: var(--accent); cursor: pointer; }
 .quick-extract-name { margin: 0; font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
 .quick-extract-location { min-width: 0; background: var(--strip); border: 1px solid var(--line); border-radius: 5px; padding: 7px 8px; }
 #quick-extract-folder { color: var(--ink); }
-#quick-extract-options { border: 0; margin: 0; min-width: 0; padding: 0; }
+#quick-extract-options { display: grid; gap: 6px; border: 0; margin: 0; min-width: 0; padding: 0; }
+#quick-extract-options .extraction-output .check-option { align-self: center; }
+.extraction-output select { text-overflow: ellipsis; }
+#extract-placement-hint, #extract-merge-note, #quick-extract-policy-note { margin: 0; }
 #quick-extract-advanced > div, #quick-extract-advanced > label { margin-top: 6px; }
 #quick-extract-progress { margin: 0; color: var(--accent); }
 #quick-extract-progress:empty { display: none; }

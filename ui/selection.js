@@ -53,7 +53,7 @@ function createSelectionTools() {
       const rule = normalized(line.replaceAll("\\", "/"));
       return { pattern: Array.from(rule), path: rule.includes("/") };
     });
-    const rows = scope.value === "archive" ? state.listing.entries : state.visible;
+    const rows = scope.checked ? state.listing.entries : state.visible;
     const selected = event.submitter?.value !== "remove";
     let found = 0;
     let changed = 0;
@@ -127,7 +127,10 @@ function createSelectionTools() {
     dialog.close();
   });
   mask.addEventListener("input", () => error());
-  scope.addEventListener("change", () => error());
+  scope.addEventListener("change", () => {
+    $("selection-scope-note").hidden = scope.checked;
+    error();
+  });
   dialog.addEventListener("close", drainPending);
 
   $("file-list").addEventListener("keydown", event => {

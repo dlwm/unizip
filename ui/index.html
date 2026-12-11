@@ -113,7 +113,10 @@
               <p id="table-empty" class="table-empty" hidden></p>
             </div>
           </div>
-          <div class="zip-drop-hint" aria-hidden="true">松开以添加到当前 ZIP 目录</div>
+          <div id="archive-drop-targets" class="archive-drop-targets" aria-hidden="true" hidden>
+            <div id="archive-drop-open" class="archive-drop-target" data-icon="folder-open">打开压缩包</div>
+            <div id="zip-drop-add" class="archive-drop-target" data-icon="plus">添加到当前 ZIP</div>
+          </div>
           <div class="table-footer">
             <div class="table-selection">
               <button id="selection-tools" class="button secondary" type="button" aria-haspopup="dialog" disabled>选择…</button>
@@ -274,8 +277,8 @@
         <label>文件名规则<textarea id="selection-mask" rows="3" maxlength="512" spellcheck="false"
           placeholder="*.jpg" aria-describedby="selection-hint" autofocus></textarea></label>
         <p class="selection-note" id="selection-hint">每行一条。* 匹配任意字符，? 匹配单个字符。含 / 时匹配归档内路径。</p>
-        <label>匹配范围<select id="selection-scope"><option value="list">当前列表的所有页</option>
-          <option value="archive">整个归档</option></select></label>
+        <label class="check-option"><input id="selection-scope" type="checkbox" aria-describedby="selection-scope-note">匹配整个归档</label>
+        <p class="selection-note" id="selection-scope-note">当前列表的所有页</p>
         <p class="error-copy" id="selection-error" role="alert" hidden></p>
       </div>
       <div class="dialog-footer">
@@ -328,8 +331,12 @@
           <output id="quick-extract-folder"></output>
           <button type="button" id="quick-extract-pick" class="button secondary">选择文件夹…</button>
         </div>
-        <p class="selection-note">保留原目录，遇到同名项时跳过。</p>
         <fieldset id="quick-extract-options">
+          <div class="field-grid extraction-output">
+            <label class="check-option"><input id="quick-extract-new-folder" type="checkbox" aria-describedby="quick-extract-policy-note">新建同名文件夹</label>
+            <label id="quick-extract-merge-option">同名处理<select id="quick-extract-merge-conflict" aria-describedby="quick-extract-policy-note"></select></label>
+          </div>
+          <p id="quick-extract-policy-note" class="selection-note"></p>
           <details id="quick-extract-advanced">
             <summary>编码和密码</summary>
             <div class="field-grid">
@@ -575,10 +582,7 @@
           <label id="convert-encrypt-names-option" class="check-option" hidden><input id="convert-encrypt-names" type="checkbox" checked>加密输出文件名</label>
         </section>
         <p class="selection-note" id="selection-note" hidden></p>
-        <label id="operation-scope-option" hidden><span id="operation-scope-label">解压范围</span><select id="operation-scope">
-          <option value="all">整个归档</option>
-          <option value="selected">仅选中的文件</option>
-        </select></label>
+        <label id="operation-scope-option" class="check-option" hidden><input id="operation-scope" type="checkbox"><span id="operation-scope-label">仅处理所选条目</span></label>
         <section id="destination-options" hidden>
           <div class="field-caption">保存到</div>
           <div class="path-picker">
@@ -592,38 +596,32 @@
             </label>
             <button class="button secondary" type="button" id="choose-destination">选择文件夹…</button>
           </div>
-          <fieldset id="compact-extract-mode" hidden>
-            <legend>解压选项</legend>
-            <label><input id="extract-location-here" type="radio" name="extract-location" value="here">解压到当前文件夹</label>
-            <label><input id="extract-location-custom" type="radio" name="extract-location" value="custom">解压到…</label>
-            <p id="compact-placement-note" class="selection-note"></p>
-          </fieldset>
           <select id="recent-destination" aria-label="最近保存位置" hidden></select>
-          <label id="output-name-option"><span id="output-name-label">输出名称</span><input id="output-name" maxlength="255"></label>
-          <p id="extract-summary" class="selection-note" hidden></p>
-          <details id="extract-advanced" hidden>
-            <summary>高级选项</summary>
-            <div class="field-grid" id="extract-options-grid" hidden>
-              <label id="extract-placement-option">输出方式<select id="extract-placement" aria-describedby="extract-placement-hint">
-                <option value="folder">新建文件夹</option>
-                <option value="smart">智能解压</option>
-                <option value="merge">合并到已有目录</option>
-              </select></label>
-              <label id="extract-layout-option">目录结构<select id="extract-layout" aria-describedby="extract-layout-hint">
-                <option value="preserve">保留原目录</option>
-                <option value="strip_outer">去掉唯一外层文件夹</option>
-                <option value="flat">仅保留文件名</option>
-              </select></label>
-            </div>
-            <p id="extract-placement-hint" class="selection-note" hidden></p>
-            <p id="extract-layout-hint" class="selection-note" hidden></p>
+          <div class="field-grid extraction-output" id="extract-options-grid" hidden>
+            <label id="extract-placement-option">输出方式<select id="extract-placement" aria-describedby="extract-placement-hint">
+              <option value="folder">新建文件夹</option>
+              <option value="smart">智能解压</option>
+              <option value="merge">合并到已有目录</option>
+            </select></label>
             <label id="extract-merge-option" hidden>同名处理<select id="extract-merge-conflict" aria-describedby="extract-merge-note">
               <option value="stop">遇到同名时停止</option>
               <option value="skip">跳过同名文件或冲突项</option>
               <option value="keep_both">保留两份，给新文件加编号</option>
               <option value="overwrite">覆盖同名普通文件</option>
             </select></label>
-            <p id="extract-merge-note" class="selection-note" hidden>覆盖会替换已有普通文件。链接和类型冲突会使本次合并停止。</p>
+          </div>
+          <p id="extract-placement-hint" class="selection-note" hidden></p>
+          <p id="extract-merge-note" class="selection-note" hidden></p>
+          <label id="output-name-option"><span id="output-name-label">输出名称</span><input id="output-name" maxlength="255"></label>
+          <p id="extract-summary" class="selection-note" hidden></p>
+          <details id="extract-advanced" hidden>
+            <summary>高级选项</summary>
+            <label id="extract-layout-option">目录结构<select id="extract-layout" aria-describedby="extract-layout-hint">
+              <option value="preserve">保留原目录</option>
+              <option value="strip_outer">去掉唯一外层文件夹</option>
+              <option value="flat">仅保留文件名</option>
+            </select></label>
+            <p id="extract-layout-hint" class="selection-note" hidden></p>
             <label class="check-option" id="extract-conflict-option" hidden><input id="extract-conflict" type="checkbox">同名时保留两份</label>
           </details>
         </section>

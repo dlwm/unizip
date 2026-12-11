@@ -1121,6 +1121,13 @@ function defaultExtractionPlacement() {
   return placementDefault.value;
 }
 
+function extractionMergeWarning(policy) {
+  return {
+    keep_both: t("同名普通文件按「文件名 (2).扩展名」编号。链接和类型冲突会使本次合并停止。"),
+    overwrite: t("覆盖会替换已有普通文件。链接和类型冲突会使本次合并停止。"),
+  }[policy] ?? "";
+}
+
 function syncExtractionPlacement(prefix) {
   const placement = $(prefix + "-placement").value;
   const merge = placement === "merge";
@@ -1131,15 +1138,13 @@ function syncExtractionPlacement(prefix) {
   }[placement] ?? "";
   hint.hidden = !hint.textContent;
   $(prefix + "-merge-option").hidden = !merge;
-  const policy = $(prefix + "-merge-conflict").value;
   const note = $(prefix + "-merge-note");
-  note.textContent = policy === "keep_both"
-    ? t("同名普通文件按「文件名 (2).扩展名」编号。链接和类型冲突会使本次合并停止。")
-    : t("覆盖会替换已有普通文件。链接和类型冲突会使本次合并停止。");
-  note.hidden = !merge || !["overwrite", "keep_both"].includes(policy);
+  note.textContent = extractionMergeWarning($(prefix + "-merge-conflict").value);
+  note.hidden = !merge || !note.textContent;
   if (prefix === "extract") {
-    $("output-name-option").hidden = merge;
-    $("extract-conflict-option").hidden = merge || $("extract-options-grid").hidden;
+    const compact = state.operation.compact;
+    $("output-name-option").hidden = merge || compact;
+    $("extract-conflict-option").hidden = merge || compact || $("extract-options-grid").hidden;
     $("output-name-label").textContent = placement === "smart" ? t("需要新建时的文件夹名") : t("输出名称");
     renderExtractionSummary();
   }
@@ -1169,13 +1174,21 @@ function syncExtractionLayout(prefix) {
 }
 
 function renderExtractionSummary() {
-  const placement = $("extract-placement");
-  const conflict = $("extract-merge-conflict");
-  const fields = [placement, $("extract-layout")];
-  if (placement.value === "merge") fields.push(conflict);
-  const labels = fields.map(field => field.selectedOptions[0].textContent);
-  if (placement.value !== "merge" && $("extract-conflict").checked) labels.push(t("同名保留两份"));
-  $("extract-summary").textContent = labels.join(" · ");
+  if (state.operation.mode !== "extract") return;
+  const placement = $("extract-placement").value;
+  const summary = $("extract-summary");
+  const conflict = $("extract-conflict").checked ? t("同名保留两份") : t("遇到同名时停止");
+  if (state.operation.compact && placement === "folder") {
+    summary.hidden = false;
+    summary.textContent = t("新建「{0}」文件夹，同名时自动编号。", visibleText($("output-name").value));
+    return;
+  }
+  const layout = $("extract-layout");
+  const labels = [];
+  if (layout.value !== "preserve") labels.push(layout.selectedOptions[0].textContent);
+  if (placement !== "merge") labels.push(conflict);
+  summary.textContent = labels.join(" · ");
+  summary.hidden = !labels.length;
 }
 
 function showOperationDialog() {
@@ -1227,14 +1240,10 @@ function showOperation(mode, source = null, initialAction = "add", scope = state
   if (extract) $("close-dialog").before(scopeOption);
   else $("destination-options").before(scopeOption);
   const chooseScope = (extract || mode === "test") && selection.length > 0;
-  $("operation-scope-option").hidden = !chooseScope;
-  $("operation-scope-label").textContent = extract ? t("解压范围") : t("校验范围");
-  $("operation-scope").value = chooseScope ? "selected" : "all";
-  if (chooseScope) {
-    const label = selection.length === 1 ? t("仅此项 · ") + visibleText(selection[0].path)
-      : t("所选 ") + selection.length.toLocaleString(unizipLocale) + t(" 项");
-    $("operation-scope").options[1].textContent = label;
-  }
+  scopeOption.hidden = !chooseScope;
+  $("operation-scope").checked = chooseScope;
+  scopeOption.title = !chooseScope ? "" : selection.length === 1 ? visibleText(selection[0].path)
+    : t("所选 ") + selection.length.toLocaleString(unizipLocale) + t(" 项");
   state.operation = {
     mode, source, sources: create && source ? [...source] : [], selection: selection.length ? selection : null,
     sourcePage: 0,
@@ -1242,7 +1251,7 @@ function showOperation(mode, source = null, initialAction = "add", scope = state
     folder: state.folder, revisionTarget: revise ? source || selectedFile() : null,
     replacement: null, quick,
     carrier: null, archive: null,
-    compact: compact ? { current: archiveDirectory(), custom: null, location: "here" } : null,
+    compact,
     parent: folder ? dirname(folder) :
       extract || revise || convert || saveEntry ? archiveDirectory() : null,
     embedded: state.listing?.embedded_target ?? null,
@@ -1257,17 +1266,17 @@ function showOperation(mode, source = null, initialAction = "add", scope = state
   $("revise-options").hidden = !revise;
   $("convert-options").hidden = !convert;
   $("destination-options").hidden = !extract && !create && !createEmbedded && !revise && !convert && !saveEntry;
-  $("extract-options-grid").hidden = $("extract-summary").hidden = $("extract-advanced").hidden = !extract || compact;
-  $("compact-extract-mode").hidden = !compact;
+  $("extract-options-grid").hidden = $("extract-summary").hidden = !extract;
+  $("extract-advanced").hidden = !extract || compact;
   $("compact-destination-control").hidden = !compact;
   $("destination").hidden = compact;
   $("close-dialog").hidden = compact;
   $("extract-advanced").open = initialAction === "merge";
-  $("extract-placement").value = !extract ? "folder" : compact || initialAction === "merge" ? "merge" :
+  $("extract-placement").value = !extract || compact ? "folder" : initialAction === "merge" ? "merge" :
     quick ? initialAction : defaultExtractionPlacement();
   $("extract-merge-conflict").value = compact ? "skip" : "stop";
   $("extract-layout").value = compact ? "preserve" : defaultExtractionLayout();
-  $("extract-conflict").checked = false;
+  $("extract-conflict").checked = compact || (extract && initialAction === "folder");
   syncExtractionPlacement("extract");
   syncExtractionLayout("extract");
   $("selection-note").hidden = mode !== "unlock" && (compact || chooseScope || (!extract && !["preview", "open_nested", "open_entry"].includes(mode) && !saveEntry));
@@ -1280,6 +1289,7 @@ function showOperation(mode, source = null, initialAction = "add", scope = state
   $("output-name").value = extract ? base || t("已解压") : revise ? (base || t("归档")) + t("-修改.zip")
     : convert ? (base || t("归档")) + t("-转换") : saveEntry ? basename(source.path)
       : folder ? basename(folder) : "";
+  if (compact) renderExtractionSummary();
   clearOperationError();
   $("password").value = "";
   $("password").disabled = false;
@@ -1455,21 +1465,13 @@ function renderDestination() {
   const { parent: path, compact } = state.operation;
   if (compact) {
     const control = $("compact-destination");
-    const choices = [...new Set([path, compact.current, ...recentDestinations].filter(Boolean))];
+    const choices = [...new Set([path, archiveDirectory(), ...recentDestinations].filter(Boolean))];
     control.replaceChildren(...(path ? [] : [new Option(t("请选择文件夹"), "")]),
       ...choices.map(choice => new Option(visibleText(choice), choice)));
     control.value = path || "";
     control.title = path ? visibleText(path) : "";
     $("compact-path-text").textContent = control.title || t("请选择文件夹");
     $("recent-destination").hidden = true;
-    $("extract-location-here").checked = compact.location === "here";
-    $("extract-location-custom").checked = compact.location === "custom";
-    const here = compact.location === "here";
-    $("extract-placement").value = here ? "folder" : "merge";
-    $("extract-conflict").checked = here;
-    $("compact-placement-note").textContent = here
-      ? t("新建「") + visibleText($("output-name").value) + t("」文件夹，同名时自动编号。")
-      : t("保留原目录，跳过同名项。");
     $("start").disabled = !path;
     return;
   }
@@ -1571,7 +1573,7 @@ async function addSources(kind) {
 async function chooseDestination() {
   const operation = state.operation;
   try {
-    const [parent] = await pick("destination", operation.parent || operation.compact?.current);
+    const [parent] = await pick("destination", operation.parent || (operation.compact ? archiveDirectory() : null));
     if (parent && state.operation === operation && $("operation").open) selectDestination(parent);
   } catch (error) { dialogError(message(error)); }
 }
@@ -1680,12 +1682,12 @@ $("operation-form").addEventListener("submit", async (event) => {
       renderExtractionSummary();
     }
     Object.assign(request, {
-      parent: operation.parent, name, selection: $("operation-scope").value === "selected" ? operation.selection : null,
+      parent: operation.parent, name, selection: $("operation-scope").checked ? operation.selection : null,
       layout: $("extract-layout").value, placement: $("extract-placement").value,
       keep_both: !mergeExtraction && $("extract-conflict").checked,
       ...(mergeExtraction ? { merge_conflict: $("extract-merge-conflict").value } : {}),
     });
-  } else if (mode === "test" && $("operation-scope").value === "selected") {
+  } else if (mode === "test" && $("operation-scope").checked) {
     request.selection = operation.selection;
   } else if (mode === "save_entry") {
     Object.assign(request, { parent: operation.parent, name, entry: operation.source });
@@ -1871,7 +1873,7 @@ $("operation-scope").addEventListener("change", () => {
   clearOperationError();
   const operation = state.operation;
   if (!operation.compact) return;
-  const entries = $("operation-scope").value === "selected" ? operation.selection : state.listing.entries;
+  const entries = $("operation-scope").checked ? operation.selection : state.listing.entries;
   const encrypted = entries.some(entry => entry.encrypted);
   $("password-options").hidden = !encrypted;
   if (encrypted && !$("vault-choices").childElementCount) void loadChoices();
@@ -1893,23 +1895,9 @@ $("extract-merge-conflict").addEventListener("change", () => {
   syncExtractionPlacement("extract");
   clearOperationError();
 });
-$("compact-extract-mode").addEventListener("change", event => {
-  const operation = state.operation;
-  const compact = operation?.compact;
-  if (!compact) return;
-  compact.location = event.target.value;
-  operation.parent = compact.location === "here" ? compact.current : compact.custom;
-  clearOperationError();
-  renderDestination();
-  if (compact.location === "custom" && !operation.parent) void chooseDestination();
-});
 function selectDestination(parent) {
   const operation = state.operation;
   if (!operation || !parent) return;
-  if (operation.compact) {
-    if (parent !== operation.compact.current) operation.compact.location = "custom";
-    if (operation.compact.location === "custom") operation.compact.custom = parent;
-  }
   operation.parent = parent;
   if (operation.mode === "create") {
     operation.parentChosen = true;
@@ -2496,23 +2484,30 @@ function acceptsSourceDrop() {
   return $("operation").open && !$("source-options").hidden;
 }
 
+function canShowArchiveDropTargets() {
+  return !quickCreateWindow && !state.work && !state.opening && !state.picking && !modalOpen() &&
+    state.view === "work" && Boolean(state.listing?.editable_zip);
+}
+
 function canDropIntoZip(position) {
-  if (!position || quickCreateWindow || state.work || state.opening || state.picking || modalOpen() ||
-      state.view !== "work" || !state.listing?.editable_zip) return false;
+  if (!position || $("archive-drop-targets").hidden || !canShowArchiveDropTargets()) return false;
   const target = document.elementFromPoint(position.x / devicePixelRatio, position.y / devicePixelRatio);
-  return Boolean(target?.closest("#file-list"));
+  return Boolean(target?.closest("#zip-drop-add"));
 }
 
 function showDropTarget(position) {
   if (explorerDragging) return;
+  const targets = $("archive-drop-targets");
+  targets.hidden = !canShowArchiveDropTargets();
   const adding = canDropIntoZip(position);
-  $("file-list").classList.toggle("drop-to-zip", adding);
+  $("zip-drop-add").classList.toggle("drop-active", adding);
+  $("archive-drop-open").classList.toggle("drop-active", !adding);
   const target = acceptsSourceDrop() ? "source-options" : $("batch-dialog").open ? "batch-dialog" : "workspace";
   $(target).classList.toggle("dragging", !adding);
 }
 
 function clearDropHighlight() {
-  $("file-list").classList.remove("drop-to-zip");
+  $("archive-drop-targets").hidden = true;
   for (const id of ["workspace", "batch-dialog", "source-options"]) $(id).classList.remove("dragging");
 }
 
@@ -2641,10 +2636,11 @@ async function connect() {
   });
   await tauri.event.listen("unizip-drag-error", ({ payload }) => status(translateNative(payload), true));
   await tauri.event.listen("tauri://drag-drop", ({ payload }) => {
+    const adding = payload.paths.length && canDropIntoZip(payload.position);
     clearDropHighlight();
-    if (explorerDragging) return;
+    if (explorerDragging || !payload.paths.length) return;
     if (acceptsSourceDrop()) includeSources(payload.paths);
-    else if (payload.paths.length && canDropIntoZip(payload.position)) {
+    else if (adding) {
       showOperation("revise", null, "add", []);
       includeSources(payload.paths);
     } else if (!quickCreateWindow) native("queue_dropped_archives", { paths: payload.paths }).catch(error => status(message(error), true));

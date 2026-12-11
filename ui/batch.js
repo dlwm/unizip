@@ -170,8 +170,10 @@ function createBatchDialog() {
     $("batch-extract-settings").hidden = mode !== "extract";
     const settings = $("batch-destination-summary");
     settings.hidden = mode !== "extract";
-    settings.textContent = [extractPlacement, extractLayout, ...(merging() ? [mergeConflict] : [])]
-      .map(select => select.selectedOptions[0].textContent).join(" · ");
+    const conflictLabel = merging() ? mergeConflict.selectedOptions[0].textContent
+      : $("batch-conflict").checked ? t("同名保留两份") : t("遇到同名时停止");
+    settings.textContent = [extractPlacement.selectedOptions[0].textContent, extractLayout.selectedOptions[0].textContent,
+      conflictLabel].join(" · ");
     $("batch-extract-layout-fields").hidden = mode !== "extract";
     syncExtractionLayout("batch-extract");
     syncExtractionPlacement("batch-extract");
@@ -431,6 +433,7 @@ function createBatchDialog() {
   extractLayout.addEventListener("change", refreshResults);
   extractPlacement.addEventListener("change", refreshResults);
   mergeConflict.addEventListener("change", refreshResults);
+  $("batch-conflict").addEventListener("change", syncControls);
   for (const field of ["format", "compression", "protection", "encrypt-names"]) {
     $(conversionPrefix + "-" + field).addEventListener("change", refreshResults);
   }
