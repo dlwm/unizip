@@ -2,37 +2,18 @@ use super::{Activity, Cancellation, PathBuf, Result, extract, visible};
 use crate::{
     localization,
     model::{Problem, Progress},
+    windows_taskbar,
 };
 use std::{
     cell::{Cell, RefCell},
-    ffi::OsString,
-    path::Path,
     sync::mpsc,
     time::Instant,
 };
 use windows::{
     Win32::{
-        Foundation::{HINSTANCE, HWND, LPARAM, PROPERTYKEY, S_FALSE, S_OK, WPARAM},
-        Storage::EnhancedStorage::{
-            PKEY_AppUserModel_ID, PKEY_AppUserModel_RelaunchCommand,
-            PKEY_AppUserModel_RelaunchDisplayNameResource, PKEY_AppUserModel_RelaunchIconResource,
-        },
-        System::{
-            Com::{
-                COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize,
-                StructuredStorage::PROPVARIANT,
-            },
-            LibraryLoader::GetModuleHandleW,
-            Variant::VT_LPWSTR,
-        },
-        UI::{
-            Controls::*,
-            Shell::{
-                PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow},
-                SHStrDupW,
-            },
-            WindowsAndMessaging::*,
-        },
+        Foundation::{HWND, LPARAM, S_FALSE, S_OK, WPARAM},
+        System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
+        UI::{Controls::*, WindowsAndMessaging::*},
     },
     core::{HRESULT, HSTRING, PCWSTR, w},
 };
@@ -293,86 +274,8 @@ fn update_text(window: HWND, element: TASKDIALOG_ELEMENTS, last: &mut String, va
     }
 }
 
-// tauri-build embeds icons/icon.ico at this resource ID.
-const APP_ICON_RESOURCE: u16 = 32512;
-const TASKBAR_KEYS: [PROPERTYKEY; 4] = [
-    PKEY_AppUserModel_RelaunchCommand,
-    PKEY_AppUserModel_RelaunchDisplayNameResource,
-    PKEY_AppUserModel_RelaunchIconResource,
-    PKEY_AppUserModel_ID,
-];
-
-fn set_window_icon(window: HWND) {
-    unsafe {
-        let Ok(module) = GetModuleHandleW(PCWSTR::null()) else {
-            return;
-        };
-        for (kind, width, height) in [
-            (ICON_SMALL, SM_CXSMICON, SM_CYSMICON),
-            (ICON_BIG, SM_CXICON, SM_CYICON),
-        ] {
-            let icon = LoadImageW(
-                Some(HINSTANCE(module.0)),
-                PCWSTR(APP_ICON_RESOURCE as usize as *const u16),
-                IMAGE_ICON,
-                GetSystemMetrics(width),
-                GetSystemMetrics(height),
-                LR_SHARED,
-            );
-            if let Ok(icon) = icon {
-                SendMessageW(
-                    window,
-                    WM_SETICON,
-                    Some(WPARAM(kind as usize)),
-                    Some(LPARAM(icon.0 as isize)),
-                );
-            }
-        }
-    }
-}
-
-fn set_taskbar_identity(window: HWND, executable: &Path) -> windows::core::Result<()> {
-    let mut command = OsString::from("\"");
-    command.push(executable);
-    command.push("\"");
-    let mut icon = command.clone();
-    icon.push(format!(",-{APP_ICON_RESOURCE}"));
-    let values = [
-        HSTRING::from(command.as_os_str()),
-        HSTRING::from("UniZip"),
-        HSTRING::from(icon.as_os_str()),
-        HSTRING::from("app.unizip.desktop"),
-    ];
-    unsafe {
-        let store: IPropertyStore = SHGetPropertyStoreForWindow(window)?;
-        // Setting the ID refreshes the taskbar, so publish the launch and icon
-        // information first. Launching a pinned button opens the main app.
-        for (key, value) in TASKBAR_KEYS.iter().zip(&values) {
-            let mut prop = PROPVARIANT::default();
-            let wide = SHStrDupW(value)?;
-            let fields = &mut *prop.Anonymous.Anonymous;
-            fields.Anonymous.pwszVal = wide;
-            fields.vt = VT_LPWSTR;
-            store.SetValue(key, &prop)?;
-        }
-    }
-    Ok(())
-}
-
-fn clear_taskbar_identity(window: HWND) {
-    unsafe {
-        if let Ok(store) = SHGetPropertyStoreForWindow::<IPropertyStore>(window) {
-            let empty = PROPVARIANT::default();
-            for key in &TASKBAR_KEYS {
-                let _ = store.SetValue(key, &empty);
-            }
-        }
-    }
-}
-
 struct Dialog {
     events: mpsc::Receiver<Activity>,
-    executable: Option<PathBuf>,
     cancellation: Cancellation,
     display: RefCell<Display>,
     finished: Cell<bool>,
@@ -388,13 +291,7 @@ unsafe extern "system" fn callback(
     // TaskDialogIndirect delivers callbacks on its calling thread while Dialog is alive.
     let dialog = unsafe { &*(context as *const Dialog) };
     if notice == TDN_DIALOG_CONSTRUCTED {
-        if let Some(executable) = &dialog.executable {
-            let _ = set_taskbar_identity(window, executable);
-        }
-    } else if notice == TDN_CREATED {
-        set_window_icon(window);
-    } else if notice == TDN_DESTROYED && dialog.executable.is_some() {
-        clear_taskbar_identity(window);
+        windows_taskbar::set_window_icons(window);
     }
     if notice == TDN_BUTTON_CLICKED && button.0 == IDCANCEL.0 as usize && !dialog.finished.get() {
         dialog.cancellation.cancel();
@@ -451,7 +348,6 @@ pub(super) fn run(paths: Vec<PathBuf>) -> Result<()> {
     });
     let dialog = Dialog {
         events: rx,
-        executable: std::env::current_exe().ok(),
         cancellation,
         display: RefCell::default(),
         finished: Cell::new(false),

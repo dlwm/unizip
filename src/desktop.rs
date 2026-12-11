@@ -600,6 +600,23 @@ fn external_args(args: impl IntoIterator<Item = OsString>, directory: &Path) -> 
     }
 }
 
+fn build_window(
+    builder: WebviewWindowBuilder<'_, tauri::Wry, AppHandle>,
+) -> tauri::Result<WebviewWindow> {
+    #[cfg(windows)]
+    {
+        // Add both HWND icons before Explorer can create a taskbar button.
+        let window = builder.visible(false).build()?;
+        if let Ok(hwnd) = window.hwnd() {
+            crate::windows_taskbar::set_window_icons(hwnd);
+        }
+        window.show()?;
+        Ok(window)
+    }
+    #[cfg(not(windows))]
+    builder.build()
+}
+
 fn main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     if let Some(window) = app.get_webview_window("main") {
         return Ok(window);
@@ -612,9 +629,10 @@ fn main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .find(|config| config.label == "main")
         .expect("UniZip main window config");
     let directory = app.path().app_config_dir().ok();
-    WebviewWindowBuilder::from_config(app, config)?
-        .initialization_script(localization::window_script(directory.as_deref()))
-        .build()
+    build_window(
+        WebviewWindowBuilder::from_config(app, config)?
+            .initialization_script(localization::window_script(directory.as_deref())),
+    )
 }
 
 fn receive_args(app: &AppHandle, incoming: IncomingFiles) -> tauri::Result<()> {
@@ -632,15 +650,16 @@ fn receive_args(app: &AppHandle, incoming: IncomingFiles) -> tauri::Result<()> {
         } else {
             let directory = app.path().app_config_dir().ok();
             let language = localization::preference(directory.as_deref());
-            WebviewWindowBuilder::new(app, QUICK_CREATE, WebviewUrl::default())
-                .initialization_script("window.__UNIZIP_QUICK_CREATE__ = true;")
-                .initialization_script(localization::window_script(directory.as_deref()))
-                .title(localization::text_for(&language, "新建压缩包"))
-                .inner_size(620.0, 370.0)
-                .min_inner_size(CREATE_MIN_WIDTH, CREATE_MIN_HEIGHT)
-                .maximizable(false)
-                .center()
-                .build()?
+            build_window(
+                WebviewWindowBuilder::new(app, QUICK_CREATE, WebviewUrl::default())
+                    .initialization_script("window.__UNIZIP_QUICK_CREATE__ = true;")
+                    .initialization_script(localization::window_script(directory.as_deref()))
+                    .title(localization::text_for(&language, "新建压缩包"))
+                    .inner_size(620.0, 370.0)
+                    .min_inner_size(CREATE_MIN_WIDTH, CREATE_MIN_HEIGHT)
+                    .maximizable(false)
+                    .center(),
+            )?
         };
         let _ = window.unminimize();
         let _ = window.set_focus();

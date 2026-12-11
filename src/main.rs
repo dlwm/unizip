@@ -21,6 +21,8 @@ mod reports;
 mod desktop;
 #[cfg(any(feature = "desktop", windows, all(test, target_os = "macos")))]
 mod localization;
+#[cfg(all(windows, feature = "desktop"))]
+mod windows_taskbar;
 
 #[cfg(any(feature = "desktop", windows, test))]
 mod shell_integration;
@@ -46,6 +48,8 @@ fn main() {
         jobs::cli();
         return;
     }
+    #[cfg(all(windows, feature = "desktop"))]
+    windows_taskbar::register_process();
     #[cfg(any(target_os = "macos", all(windows, feature = "desktop")))]
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--extract-here")) {
         finder_extract::run(std::env::args_os().skip(2));
