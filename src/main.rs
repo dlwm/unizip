@@ -21,6 +21,8 @@ mod reports;
 mod desktop;
 #[cfg(any(feature = "desktop", windows, all(test, target_os = "macos")))]
 mod localization;
+#[cfg(feature = "desktop")]
+mod vault;
 #[cfg(all(windows, feature = "desktop"))]
 mod windows_taskbar;
 

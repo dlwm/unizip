@@ -1,4 +1,9 @@
-use super::{Activity, Cancellation, PathBuf, Result, extract, visible};
+use super::{
+    Activity, Cancellation, PanelEvent, PathBuf, Result, interactive_extract, password, visible,
+};
+
+#[path = "password_dialog.rs"]
+mod password_dialog;
 use crate::{
     localization,
     model::{Problem, Progress},
@@ -275,10 +280,11 @@ fn update_text(window: HWND, element: TASKDIALOG_ELEMENTS, last: &mut String, va
 }
 
 struct Dialog {
-    events: mpsc::Receiver<Activity>,
+    events: mpsc::Receiver<PanelEvent>,
     cancellation: Cancellation,
     display: RefCell<Display>,
     finished: Cell<bool>,
+    prompting: Cell<bool>,
 }
 
 unsafe extern "system" fn callback(
@@ -305,11 +311,21 @@ unsafe extern "system" fn callback(
     }
     if notice == TDN_TIMER
         && !dialog.finished.get()
+        && !dialog.prompting.get()
         && let Ok(mut view) = dialog.display.try_borrow_mut()
     {
         loop {
             match dialog.events.try_recv() {
-                Ok(event) => view.update(event),
+                Ok(PanelEvent::Work(event)) => view.update(event),
+                Ok(PanelEvent::Password { name, retry, reply }) => {
+                    dialog.prompting.set(true);
+                    password::answer(&dialog.cancellation, reply, || {
+                        password::prompt(&name, retry, |heading, detail, choices| {
+                            password_dialog::prompt(window, heading, detail, choices)
+                        })
+                    });
+                    dialog.prompting.set(false);
+                }
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => {
                     dialog.finished.set(true);
@@ -336,21 +352,13 @@ pub(super) fn run(paths: Vec<PathBuf>) -> Result<()> {
     let cancellation = Cancellation::default();
     let worker_cancel = cancellation.clone();
     let (tx, rx) = mpsc::channel();
-    let worker = std::thread::spawn(move || {
-        extract(
-            paths,
-            worker_cancel,
-            |event| {
-                let _ = tx.send(event);
-            },
-            |_, _| None,
-        )
-    });
+    let worker = std::thread::spawn(move || interactive_extract(paths, worker_cancel, &tx));
     let dialog = Dialog {
         events: rx,
         cancellation,
         display: RefCell::default(),
         finished: Cell::new(false),
+        prompting: Cell::new(false),
     };
     let window_title = HSTRING::from(localization::text("UniZip · 解压到当前文件夹"));
     let instruction = HSTRING::from(localization::text("正在解压"));
@@ -393,15 +401,13 @@ pub(super) fn run(paths: Vec<PathBuf>) -> Result<()> {
     if shown.is_err() {
         dialog.cancellation.cancel();
     }
+    drop(dialog.events);
     let result = worker
         .join()
         .unwrap_or_else(|_| Err(Problem::new("worker", "解压进程提前退出。").into()))
         .and_then(|()| shown.map_err(|_| Problem::new("ui", "无法打开解压进度窗口。").into()));
     if let Err(error) = &result {
-        let text = localization::format(
-            "{0}\n可通过「解压到…」输入密码或调整选项。",
-            &[("0", localization::text(&error.message))],
-        );
+        let text = localization::text(&error.message);
         unsafe {
             MessageBoxW(
                 None,

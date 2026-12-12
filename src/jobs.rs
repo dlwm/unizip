@@ -1778,18 +1778,105 @@ pub fn run(
         sources,
         work,
         encoding,
-        &passwords,
+        BatchPasswords {
+            candidates: passwords,
+            prompt: None,
+        },
         &cancellation,
         resources,
         |update| progress(Update::Batch(update)),
     )
 }
 
+type PasswordPrompt<'a> = dyn FnMut(&Path, bool) -> Option<Zeroizing<Vec<String>>> + 'a;
+
+struct BatchPasswords<'a> {
+    candidates: Zeroizing<Vec<String>>,
+    prompt: Option<&'a mut PasswordPrompt<'a>>,
+}
+
+impl BatchPasswords<'_> {
+    fn run_item(
+        &mut self,
+        source: &Path,
+        cancellation: &Cancellation,
+        deadline: Instant,
+        mut run: impl FnMut(
+            &Zeroizing<Vec<String>>,
+            Option<&sources::ArchiveIdentity>,
+        ) -> std::result::Result<Outcome, WorkerError>,
+    ) -> std::result::Result<Outcome, WorkerError> {
+        let Some(prompt) = self.prompt.as_mut() else {
+            return run(&self.candidates, None);
+        };
+        // Pin the input and its volumes across the time spent waiting for a password.
+        let expected = sources::ArchiveIdentity::capture(source)?;
+        let mut outcome = run(&self.candidates, Some(&expected));
+        let mut retry = false;
+        while !cancellation.is_cancelled()
+            && outcome
+                .as_ref()
+                .is_err_and(|error| error.code == "password")
+        {
+            let Some(candidate) = prompt(source, retry) else {
+                break;
+            };
+            if Instant::now() >= deadline {
+                return Err(batch_limit().into());
+            }
+            retry = true;
+            outcome = run(&candidate, Some(&expected));
+            if outcome.is_ok() {
+                self.candidates = candidate;
+            }
+        }
+        if cancellation.is_cancelled() {
+            Err(cancelled().into())
+        } else {
+            outcome
+        }
+    }
+}
+
+fn batch_limit() -> Problem {
+    Problem::new("batch_limit", "批量任务达到总时长或数据限额。")
+}
+
+pub(crate) fn extract_here_batch(
+    sources: Vec<PathBuf>,
+    cancellation: &Cancellation,
+    mut prompt: impl FnMut(&Path, bool) -> Option<Zeroizing<Vec<String>>>,
+    update: impl Fn(BatchUpdate) + Sync,
+) -> std::result::Result<Vec<BatchItem>, WorkerError> {
+    let result = run_batch(
+        sources,
+        BatchWork::Extract {
+            parent: None,
+            keep_both: true,
+            layout: ExtractionLayout::Preserve,
+            placement: ExtractionPlacement::Folder,
+            merge_conflict: MergeConflict::Skip,
+        },
+        Encoding::Auto,
+        BatchPasswords {
+            candidates: Zeroizing::default(),
+            prompt: Some(&mut prompt),
+        },
+        cancellation,
+        None,
+        update,
+    )?;
+    match result {
+        Outcome::Batch { items } => Ok(items),
+        _ => Err(Problem::new("protocol", "解压进程没有返回结果。").into()),
+    }
+}
+
 fn run_batch(
     sources: Vec<PathBuf>,
     work: BatchWork,
     encoding: Encoding,
-    passwords: &Zeroizing<Vec<String>>,
+    mut passwords: BatchPasswords<'_>,
     cancellation: &Cancellation,
     resources: Option<&Path>,
     update: impl Fn(BatchUpdate) + Sync,
@@ -1797,7 +1884,7 @@ fn run_batch(
     if sources.is_empty() || sources.len() > model::MAX_BATCH {
         return Err(Problem::new("limit", "一次可批量处理 1–64 个归档。").into());
     }
-    model::validate_passwords(passwords)?;
+    model::validate_passwords(&passwords.candidates)?;
     let work = work.prepare()?;
     let queued_inputs = if matches!(
         &work,
@@ -1820,22 +1907,26 @@ fn run_batch(
             BatchResult::Cancelled
         } else if Instant::now() >= deadline || remaining == 0 {
             BatchResult::Skipped {
-                error: Problem::new("batch_limit", "批量任务达到总时长或数据限额。").into(),
+                error: batch_limit().into(),
             }
         } else {
             update(BatchUpdate::Started { index });
-            let outcome = work
-                .request(&source, encoding)
-                .map_err(WorkerError::from)
-                .and_then(|request| {
+            let mut attempt = 0;
+            let outcome =
+                passwords.run_item(&source, cancellation, deadline, |candidate, expected| {
+                    if attempt > 0 {
+                        update(BatchUpdate::Started { index });
+                    }
+                    attempt += 1;
+                    let request = work.request(&source, encoding)?;
                     run_inner(
                         request,
-                        passwords.clone(),
+                        candidate.clone(),
                         cancellation.clone(),
                         resources,
                         &queued_inputs,
                         Some((deadline, remaining)),
-                        None,
+                        expected,
                         |progress| update(BatchUpdate::Progress { index, progress }),
                     )
                 });
@@ -1882,6 +1973,7 @@ fn run_batch(
                 {
                     BatchResult::Skipped { error }
                 }
+                (_, Err(error)) if error.code == "batch_limit" => BatchResult::Skipped { error },
                 (_, Err(error)) if error.code == "cancelled" => BatchResult::Cancelled,
                 (_, Err(error)) => BatchResult::Failed { error },
             }
@@ -2507,7 +2599,10 @@ mod batch_tests {
                 merge_conflict: MergeConflict::Stop,
             },
             Encoding::Auto,
-            &Zeroizing::new(Vec::new()),
+            BatchPasswords {
+                candidates: Zeroizing::default(),
+                prompt: None,
+            },
             &cancellation,
             None,
             |update| {
@@ -2999,5 +3094,110 @@ fn print_cli(result: std::result::Result<Outcome, WorkerError>) {
             eprintln!("{}", serde_json::to_string(&error).unwrap());
             std::process::exit(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod batch_password_tests {
+    use super::*;
+
+    fn password_error() -> WorkerError {
+        Problem::new("password", "fixture password").into()
+    }
+
+    fn complete(source: &Path) -> Outcome {
+        Outcome::Processed {
+            files: 1,
+            bytes: 1,
+            skipped: 0,
+            path: Some(source.to_owned()),
+            archive_bytes: None,
+            source_mark_unavailable: false,
+        }
+    }
+
+    #[test]
+    fn remembers_successful_password_for_this_batch_after_retry() {
+        let first = tempfile::NamedTempFile::new().unwrap();
+        let second = tempfile::NamedTempFile::new().unwrap();
+        let mut prompts = Vec::new();
+        let mut prompt = |source: &Path, retry| {
+            assert_eq!(source, first.path());
+            prompts.push(retry);
+            Some(Zeroizing::new(vec![
+                if retry { "correct" } else { "wrong" }.to_owned(),
+            ]))
+        };
+        let mut passwords = BatchPasswords {
+            candidates: Zeroizing::default(),
+            prompt: Some(&mut prompt),
+        };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        for source in [first.path(), second.path()] {
+            let result = passwords.run_item(
+                source,
+                &Cancellation::default(),
+                deadline,
+                |candidate, expected| {
+                    assert!(expected.is_some());
+                    if candidate.as_slice() == ["correct"] {
+                        Ok(complete(source))
+                    } else {
+                        Err(password_error())
+                    }
+                },
+            );
+            assert!(result.is_ok());
+        }
+        assert_eq!(prompts, [false, true]);
+    }
+
+    #[test]
+    fn retry_keeps_original_source_identity() {
+        let archive = tempfile::NamedTempFile::new().unwrap();
+        let source = archive.path();
+        let mut prompt = |_: &Path, _| {
+            fs::write(source, b"a replaced archive").unwrap();
+            Some(Zeroizing::new(vec!["candidate".into()]))
+        };
+        let mut passwords = BatchPasswords {
+            candidates: Zeroizing::default(),
+            prompt: Some(&mut prompt),
+        };
+        let result = passwords.run_item(
+            source,
+            &Cancellation::default(),
+            Instant::now() + Duration::from_secs(10),
+            |candidate, expected| {
+                if candidate.is_empty() {
+                    return Err(password_error());
+                }
+                expected.unwrap().verify()?;
+                Ok(complete(source))
+            },
+        );
+        assert_eq!(result.unwrap_err().code, "changed");
+    }
+
+    #[test]
+    fn waiting_for_password_does_not_reset_batch_deadline() {
+        let archive = tempfile::NamedTempFile::new().unwrap();
+        let mut prompt = |_: &Path, _| Some(Zeroizing::new(vec!["candidate".into()]));
+        let mut passwords = BatchPasswords {
+            candidates: Zeroizing::default(),
+            prompt: Some(&mut prompt),
+        };
+        let mut attempts = 0;
+        let result = passwords.run_item(
+            archive.path(),
+            &Cancellation::default(),
+            Instant::now(),
+            |_, _| {
+                attempts += 1;
+                Err(password_error())
+            },
+        );
+        assert_eq!(result.unwrap_err().code, "batch_limit");
+        assert_eq!(attempts, 1);
     }
 }

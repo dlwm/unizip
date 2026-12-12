@@ -1,9 +1,6 @@
 use crate::{
-    jobs::{self, BatchUpdate, Cancellation, Request, Update},
-    model::{
-        self, BatchItem, BatchResult, Encoding, ExtractionLayout, ExtractionPlacement, MAX_BATCH,
-        MergeConflict, Outcome, Problem, Progress, WorkerError,
-    },
+    jobs::{self, BatchUpdate, Cancellation},
+    model::{BatchResult, MAX_BATCH, Problem, Progress, WorkerError},
     volumes,
 };
 use std::{
@@ -11,6 +8,11 @@ use std::{
     path::{Path, PathBuf},
 };
 use zeroize::Zeroizing;
+
+#[cfg(feature = "desktop")]
+mod password;
+#[cfg(feature = "desktop")]
+use password::{PanelEvent, interactive_extract};
 
 #[cfg(all(feature = "desktop", target_os = "macos"))]
 mod panel;
@@ -58,84 +60,43 @@ fn extract(
     paths: Vec<PathBuf>,
     cancellation: Cancellation,
     activity: impl Fn(Activity) + Send + Sync,
-    mut password: impl FnMut(&str, bool) -> Option<Zeroizing<String>>,
+    mut password: impl FnMut(&str, bool) -> Option<Zeroizing<Vec<String>>>,
 ) -> Result<()> {
     let sources = volumes::batch_inputs(paths);
     if sources.is_empty() || sources.len() > MAX_BATCH {
         return Err(Problem::new("options", "请选择 1 至 64 个压缩包。").into());
     }
     let total = sources.len();
-    let run = |sources: &[PathBuf], passwords, offset| -> Result<Vec<BatchItem>> {
-        let request = Request::BatchExtract {
-            sources: sources.to_vec(),
-            parent: None,
-            encoding: Encoding::Auto,
-            keep_both: true,
-            layout: ExtractionLayout::Preserve,
-            placement: ExtractionPlacement::Folder,
-            merge_conflict: MergeConflict::Skip,
-        };
-        match jobs::run(
-            request,
-            passwords,
-            cancellation.clone(),
-            None,
-            None,
-            |update| match update {
-                Update::Batch(BatchUpdate::Started { index }) => activity(Activity::Started {
-                    #[cfg(windows)]
-                    source: sources[index].clone(),
-                    #[cfg(windows)]
-                    destination: jobs::batch_folder_name(&sources[index])
-                        .map(|name| sources[index].with_file_name(name))
-                        .unwrap_or_else(|_| {
-                            sources[index].parent().unwrap_or(Path::new(".")).to_owned()
-                        }),
-                    title: extraction_title(&sources[index], offset + index + 1, total, None),
-                }),
-                Update::Batch(BatchUpdate::Progress { index, progress }) => {
-                    if progress.volumes.is_some() {
-                        activity(Activity::Title(extraction_title(
-                            &sources[index],
-                            offset + index + 1,
-                            total,
-                            progress.volumes,
-                        )));
-                    }
-                    activity(Activity::Progress(progress))
+    let items = jobs::extract_here_batch(
+        sources.clone(),
+        &cancellation,
+        |source, retry| password(&label(source), retry),
+        |update| match update {
+            BatchUpdate::Started { index } => activity(Activity::Started {
+                #[cfg(windows)]
+                source: sources[index].clone(),
+                #[cfg(windows)]
+                destination: jobs::batch_folder_name(&sources[index])
+                    .map(|name| sources[index].with_file_name(name))
+                    .unwrap_or_else(|_| {
+                        sources[index].parent().unwrap_or(Path::new(".")).to_owned()
+                    }),
+                title: extraction_title(&sources[index], index + 1, total, None),
+            }),
+            BatchUpdate::Progress { index, progress } => {
+                if progress.volumes.is_some() {
+                    activity(Activity::Title(extraction_title(
+                        &sources[index],
+                        index + 1,
+                        total,
+                        progress.volumes,
+                    )));
                 }
-                _ => {}
-            },
-        )? {
-            Outcome::Batch { items } => Ok(items),
-            _ => Err(Problem::new("protocol", "解压进程没有返回结果。").into()),
-        }
-    };
-    let mut items = run(&sources, vec![], 0)?;
-    for (index, item) in items.iter_mut().enumerate() {
-        for retry in 0..3 {
-            if cancellation.is_cancelled()
-                || !item_error(&item.result).is_some_and(|err| err.code == "password")
-            {
-                break;
+                activity(Activity::Progress(progress));
             }
-            let Some(secret) = password(&label(&item.source), retry > 0) else {
-                break;
-            };
-            if model::validate_passwords(std::slice::from_ref(&*secret)).is_err() {
-                continue;
-            }
-            // Leave entries completed by other archives alone when a password is needed.
-            let mut retried = run(
-                std::slice::from_ref(&item.source),
-                vec![secret.to_string()],
-                index,
-            )?;
-            *item = retried
-                .pop()
-                .ok_or_else(|| Problem::new("protocol", "解压进程没有返回结果。"))?;
-        }
-    }
+            BatchUpdate::Finished { .. } => {}
+        },
+    )?;
     if cancellation.is_cancelled() {
         return Ok(());
     }

@@ -17,7 +17,13 @@ fn main() {
             println!("cargo:rustc-link-lib=shell32");
             println!("cargo:rustc-link-lib=uuid");
             println!("cargo:rustc-link-lib=advapi32");
+            println!("cargo:rerun-if-changed=native/password_dialog.rc");
+            let windows = tauri_build::WindowsAttributes::new()
+                .append_rc_content(include_str!("native/password_dialog.rc"));
+            tauri_build::try_build(tauri_build::Attributes::new().windows_attributes(windows))
+                .expect("Tauri build");
+        } else {
+            tauri_build::build();
         }
-        tauri_build::build();
     }
 }

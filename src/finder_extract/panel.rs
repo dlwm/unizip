@@ -1,4 +1,4 @@
-use super::{Activity, Cancellation, Result, extract};
+use super::{Activity, Cancellation, PanelEvent, Result, interactive_extract, password};
 use crate::{localization, model::Problem};
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
@@ -9,14 +9,14 @@ use objc2::{
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSApplication, NSApplicationActivationPolicy,
     NSBackingStoreType, NSBezelStyle, NSButton, NSEventMask, NSFloatingWindowLevel,
-    NSLineBreakMode, NSPanel, NSProgressIndicator, NSScreen, NSSecureTextField, NSTextField,
-    NSView, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSLineBreakMode, NSPanel, NSPopUpButton, NSProgressIndicator, NSScreen, NSSecureTextField,
+    NSTextField, NSView, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSSize, NSString};
 use std::{
     cell::Cell,
     path::PathBuf,
-    sync::mpsc::{self, SyncSender, TryRecvError},
+    sync::mpsc::{self, TryRecvError},
     time::{Duration, Instant},
 };
 use zeroize::Zeroizing;
@@ -144,16 +144,6 @@ impl Panel {
     }
 }
 
-enum Event {
-    Work(Activity),
-    Password {
-        name: String,
-        retry: bool,
-        reply: SyncSender<Option<Zeroizing<String>>>,
-    },
-    Completed(Result<()>),
-}
-
 pub(super) fn run(paths: Vec<PathBuf>) -> Result<()> {
     let main = MainThreadMarker::new().ok_or_else(|| Problem::new("ui", "无法打开解压进度。"))?;
     autoreleasepool(|_| {
@@ -167,24 +157,8 @@ pub(super) fn run(paths: Vec<PathBuf>) -> Result<()> {
         std::thread::scope(|scope| {
             let task = cancellation.clone();
             scope.spawn(move || {
-                let result = extract(
-                    paths,
-                    task,
-                    |update| {
-                        let _ = send.send(Event::Work(update));
-                    },
-                    |name, retry| {
-                        let (reply, answer) = mpsc::sync_channel(0);
-                        send.send(Event::Password {
-                            name: name.to_owned(),
-                            retry,
-                            reply,
-                        })
-                        .ok()?;
-                        answer.recv().ok().flatten()
-                    },
-                );
-                let _ = send.send(Event::Completed(result));
+                let result = interactive_extract(paths, task, &send);
+                let _ = send.send(PanelEvent::Completed(result));
             });
             let started = Instant::now();
             let mut shown = false;
@@ -199,24 +173,20 @@ pub(super) fn run(paths: Vec<PathBuf>) -> Result<()> {
                 let finished = autoreleasepool(|_| {
                     loop {
                         match receive.try_recv() {
-                            Ok(Event::Work(update)) if !cancellation.is_cancelled() => {
+                            Ok(PanelEvent::Work(update)) if !cancellation.is_cancelled() => {
                                 panel.update(update)
                             }
-                            Ok(Event::Work(_)) => {}
-                            Ok(Event::Password { name, retry, reply }) => {
+                            Ok(PanelEvent::Work(_)) => {}
+                            Ok(PanelEvent::Password { name, retry, reply }) => {
                                 panel.window.orderOut(None);
                                 shown = false;
-                                let secret = if cancellation.is_cancelled() {
-                                    None
-                                } else {
-                                    prompt(main, &name, retry)
-                                };
-                                if secret.is_none() {
-                                    cancellation.cancel();
-                                }
-                                let _ = reply.send(secret);
+                                password::answer(&cancellation, reply, || {
+                                    password::prompt(&name, retry, |heading, detail, choices| {
+                                        prompt(main, heading, detail, choices)
+                                    })
+                                });
                             }
-                            Ok(Event::Completed(result)) => return Some(result),
+                            Ok(PanelEvent::Completed(result)) => return Some(result),
                             Err(TryRecvError::Empty) => return None,
                             Err(TryRecvError::Disconnected) => {
                                 return Some(Err(
@@ -264,26 +234,66 @@ pub(super) fn run(paths: Vec<PathBuf>) -> Result<()> {
     })
 }
 
-fn prompt(main: MainThreadMarker, archive: &str, retry: bool) -> Option<Zeroizing<String>> {
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Retained<NSSecureTextField>]
+    struct PasswordSource;
+
+    impl PasswordSource {
+        #[unsafe(method(changePasswordSource:))]
+        fn change_password_source(&self, source: &NSPopUpButton) {
+            let manual = source.indexOfSelectedItem() == 0;
+            self.ivars().setEnabled(manual);
+            if !manual {
+                self.ivars().setStringValue(&NSString::from_str(""));
+            }
+        }
+    }
+);
+
+fn prompt(
+    main: MainThreadMarker,
+    heading: &str,
+    detail: &str,
+    choices: &[String],
+) -> Option<(usize, Zeroizing<String>)> {
     let alert = NSAlert::new(main);
-    let heading = if retry {
-        "密码有误，请重试"
-    } else {
-        "此压缩包需要密码"
-    };
-    alert.setMessageText(&NSString::from_str(localization::text(heading)));
-    alert.setInformativeText(&NSString::from_str(archive));
+    alert.setMessageText(&NSString::from_str(heading));
+    alert.setInformativeText(&NSString::from_str(detail));
     alert.addButtonWithTitle(&NSString::from_str(localization::text("解压")));
     alert.addButtonWithTitle(&NSString::from_str(localization::text("取消")));
-    let field = NSSecureTextField::initWithFrame(main.alloc(), rect(0.0, 0.0, 260.0, 24.0));
+    let field = NSSecureTextField::initWithFrame(main.alloc(), rect(0.0, 0.0, 320.0, 24.0));
     field.setPlaceholderString(Some(&NSString::from_str(localization::text("压缩包密码"))));
-    alert.setAccessoryView(Some(&field));
+
+    let content = NSView::initWithFrame(main.alloc(), rect(0.0, 0.0, 320.0, 60.0));
+    let popup =
+        NSPopUpButton::initWithFrame_pullsDown(main.alloc(), rect(0.0, 30.0, 320.0, 26.0), false);
+    for choice in choices {
+        popup.addItemWithTitle(&NSString::from_str(choice));
+    }
+    popup.selectItemAtIndex(0);
+    popup.setEnabled(choices.len() > 1);
+    let target = main.alloc::<PasswordSource>().set_ivars(field.clone());
+    let target: Retained<PasswordSource> = unsafe { msg_send![super(target), init] };
+    unsafe {
+        popup.setTarget(Some(&target));
+        popup.setAction(Some(sel!(changePasswordSource:)));
+    }
+    content.addSubview(&popup);
+    content.addSubview(&field);
+    alert.setAccessoryView(Some(&content));
     alert.layout();
     let window = alert.window();
     window.setLevel(NSFloatingWindowLevel);
     window.setInitialFirstResponder(Some(&field));
-    let result = (alert.runModal() == NSAlertFirstButtonReturn)
-        .then(|| Zeroizing::new(field.stringValue().to_string()));
+    let result = if alert.runModal() == NSAlertFirstButtonReturn {
+        usize::try_from(popup.indexOfSelectedItem())
+            .ok()
+            .map(|index| (index, Zeroizing::new(field.stringValue().to_string())))
+    } else {
+        None
+    };
     field.setStringValue(&NSString::from_str(""));
     result
 }

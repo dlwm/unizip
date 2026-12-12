@@ -3,14 +3,15 @@ use crate::{
     localization,
     model::{self, EmbeddedTarget, Outcome, Problem, WorkerError},
     shell_integration,
+    vault::Credential,
     volumes::{MAX_INCOMING, batch_inputs},
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::{
     collections::{HashMap, HashSet},
     ffi::OsString,
     fs,
-    io::{BufReader, Write},
+    io::Write,
     path::{Path, PathBuf},
     sync::{
         Mutex,
@@ -80,12 +81,6 @@ struct Unlocked {
     path: PathBuf,
     embedded: Option<EmbeddedTarget>,
     passwords: Zeroizing<Vec<String>>,
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-struct Credential {
-    id: String,
-    label: String,
 }
 
 fn issue(code: &'static str, message: impl Into<String>) -> WorkerError {
@@ -840,20 +835,8 @@ fn read_index(app: &AppHandle) -> Response<(PathBuf, Vec<Credential>)> {
         .path()
         .app_data_dir()
         .map_err(|e| issue("vault", e.to_string()))?
-        .join("vault-index.json");
-    let entries = match fs::File::open(&path) {
-        Ok(file) => serde_json::from_reader::<_, Vec<Credential>>(BufReader::new(file))
-            .map_err(|_| issue("vault", "无法读取密码字典索引。"))?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(e) => return Err(issue("vault", e.to_string())),
-    };
-    if entries.len() > model::MAX_PASSWORDS
-        || entries
-            .iter()
-            .any(|e| uuid::Uuid::parse_str(&e.id).is_err())
-    {
-        return Err(issue("vault", "密码字典索引已损坏。"));
-    }
+        .join(crate::vault::INDEX_FILE);
+    let entries = crate::vault::read_index(&path)?;
     Ok((path, entries))
 }
 
@@ -872,16 +855,7 @@ fn write_index(path: &Path, entries: &[Credential]) -> Response<()> {
 }
 
 #[cfg(any(windows, target_os = "macos"))]
-fn system_entry(id: &str) -> Response<keyring::Entry> {
-    keyring::Entry::new("app.unizip.desktop", id).map_err(|e| issue("vault", e.to_string()))
-}
-
-#[cfg(any(windows, target_os = "macos"))]
-fn read_secret(id: &str) -> Response<String> {
-    system_entry(id)?
-        .get_password()
-        .map_err(|e| issue("vault", e.to_string()))
-}
+use crate::vault::{read_secret, system_entry};
 
 #[cfg(any(windows, target_os = "macos"))]
 fn save_secret(id: &str, password: &str) -> Response<()> {
@@ -912,7 +886,7 @@ fn secret_tool(action: &str, id: &str) -> Response<std::process::Command> {
     if action == "store" {
         cmd.arg("--label=UniZip archive password");
     }
-    cmd.args(["application", "app.unizip.desktop", "id", id]);
+    cmd.args(["application", crate::vault::SERVICE, "id", id]);
     Ok(cmd)
 }
 
