@@ -197,6 +197,30 @@ pub fn engine_path(variable: &str, filename: &str) -> Result<Option<PathBuf>> {
     Ok(bundled.into_iter().chain(candidates).find(|p| p.is_file()))
 }
 
+fn archive_error(detail: String) -> Problem {
+    // The bundled libarchive uses these messages for password retries. Other
+    // encryption errors can mean unsupported methods or damaged input.
+    if matches!(
+        detail.as_str(),
+        "Incorrect passphrase"
+            | "Passphrase required for this entry"
+            | "Too many incorrect passphrases"
+    ) {
+        return Problem::new(
+            "password",
+            format!("密码缺失、错误，或引擎不支持此加密方式。{detail}"),
+        );
+    }
+    Problem::new(
+        "archive",
+        if detail.is_empty() {
+            "归档读写失败。".into()
+        } else {
+            detail
+        },
+    )
+}
+
 impl Api {
     pub fn new() -> Result<Self> {
         let (variable, filename) = engine_locations()[0];
@@ -222,21 +246,7 @@ impl Api {
 
     fn error(&self, handle: Handle) -> Problem {
         let detail = text(unsafe { (self.archive_error_string)(handle) });
-        let lower = detail.to_ascii_lowercase();
-        if lower.contains("password") || lower.contains("passphrase") || lower.contains("encrypt") {
-            return Problem::new(
-                "password",
-                format!("密码缺失、错误，或引擎不支持此加密方式。{detail}"),
-            );
-        }
-        Problem::new(
-            "archive",
-            if detail.is_empty() {
-                "归档读写失败。".into()
-            } else {
-                detail
-            },
-        )
+        archive_error(detail)
     }
 
     fn check(&self, handle: Handle, status: c_int) -> Result<()> {
@@ -890,6 +900,32 @@ impl Drop for Writer<'_> {
     fn drop(&mut self) {
         unsafe {
             (self.api.archive_write_free)(self.handle);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_retry_errors_call_for_another_password() {
+        for detail in [
+            "Incorrect passphrase",
+            "Passphrase required for this entry",
+            "Too many incorrect passphrases",
+        ] {
+            assert_eq!(archive_error(detail.into()).code, "password");
+        }
+        for detail in [
+            "Truncated Zip encrypted body: only 9 bytes available",
+            "Encrypted file is unsupported",
+            "Failed to process passphrase",
+            "Unknown encryption algorithm: 2",
+        ] {
+            let error = archive_error(detail.into());
+            assert_eq!(error.code, "archive");
+            assert_eq!(error.message, detail);
         }
     }
 }

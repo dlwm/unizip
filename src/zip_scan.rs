@@ -12,12 +12,14 @@ use std::{
 const END: &[u8; 4] = b"PK\x05\x06";
 const ZIP64_END: &[u8; 4] = b"PK\x06\x06";
 const LOCATOR: &[u8; 4] = b"PK\x06\x07";
+const SPANNING: &[u8; 4] = b"PK\x07\x08";
+const TEMP_SPANNING: &[u8; 4] = b"PK00";
 const BLOCK: usize = 1024 * 1024;
 const MAX_DIRECTORY: u64 = 64 * 1024 * 1024;
 pub(crate) const MAX_CANDIDATES: usize = 16;
 
 pub fn starts_zip(header: &[u8]) -> bool {
-    [b"PK\x03\x04", END, ZIP64_END, b"PK\x07\x08", b"PK00"]
+    [b"PK\x03\x04", END, ZIP64_END, SPANNING, TEMP_SPANNING]
         .iter()
         .any(|marker| header.starts_with(*marker))
 }
@@ -482,7 +484,18 @@ fn candidate(file: &mut File, size: u64, eocd: u64, budget: &mut Budget) -> Chec
     }
     // A self-extracting ZIP can count its executable prefix in every offset.
     // The original range is portable only when it opens on a ZIP record.
-    let standalone = spans.first().map_or(dir_start, |span| span.0) == offset;
+    let first = spans.first().map_or(dir_start, |span| span.0);
+    let standalone = if first == offset {
+        true
+    } else if first - offset == 4 && !spans.is_empty() {
+        // Some single-disk archives retain the split marker before the first entry.
+        // Disk numbers and all local/central entry bounds were validated above.
+        let mut marker = [0; 4];
+        read_at(file, offset, &mut marker)?;
+        &marker == SPANNING || &marker == TEMP_SPANNING
+    } else {
+        false
+    };
     Ok(Payload {
         info: EmbeddedZip {
             offset,

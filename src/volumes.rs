@@ -212,6 +212,9 @@ pub(super) fn missing_numbered_member<'a>(
     source: &Path,
     members: impl Iterator<Item = &'a Path>,
 ) -> Option<String> {
+    if let Some(terminal) = missing_zip_terminal(source) {
+        return Some(terminal);
+    }
     if let Some(numbered) = Numbered::from_path(source) {
         if !["zip", "zipx", "7z"].iter().any(|ext| {
             Path::new(numbered.stem)
@@ -254,6 +257,44 @@ pub(super) fn missing_numbered_member<'a>(
     first_gap(last, |index| {
         source.with_file_name(first.name(index, first.digits.len()))
     })
+}
+
+fn missing_zip_terminal(source: &Path) -> Option<String> {
+    let disk = zip_disk_index(source.extension()?.to_str()?)?;
+    if disk == 1 {
+        // The reader already handles the leading ZIP records in the first disk.
+        return None;
+    }
+    let mut first = open_regular(&source.with_extension("z01"))
+        .or_else(|_| open_regular(&source.with_extension("Z01")))
+        .ok()?;
+    let mut header = [0; 8];
+    first.read_exact(&mut header).ok()?;
+    let length = first.metadata().ok()?.len();
+    if &header != b"PK\x07\x08PK\x03\x04"
+        || zip_scan::ends_numbered_set(&mut first, length, 0).ok()?
+    {
+        return None;
+    }
+    let terminal = source.with_extension("zip");
+    let name = terminal.file_name()?.to_str()?;
+    let directory = source
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    for entry in std::fs::read_dir(directory).ok()? {
+        if entry
+            .ok()?
+            .file_name()
+            .to_str()
+            .is_some_and(|leaf| leaf.eq_ignore_ascii_case(name))
+        {
+            return None;
+        }
+    }
+    crate::paths::archive_path(name)
+        .ok()
+        .filter(|safe| safe == name)
 }
 
 fn first_gap(last: usize, part: impl Fn(usize) -> PathBuf) -> Option<String> {

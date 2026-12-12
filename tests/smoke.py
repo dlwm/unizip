@@ -1381,6 +1381,19 @@ def test_created_volumes(folder, base):
     assert cli("test", second)["files"] == 2
 
 
+def test_zip_with_spanning_marker(base):
+    for name, marker in [("retained", b"PK\x07\x08"), ("temporary", b"PK00")]:
+        archive = base / f"{name}-marker.zip"
+        with archive.open("wb") as stream:
+            stream.write(marker)
+            with ZipFile(stream, "w") as zip_file:
+                zip_file.writestr("payload.txt", CONTENTS)
+        assert cli("list", archive)["listing"]["entries"][0]["path"] == "payload.txt"
+        assert cli("test", archive)["bytes"] == len(CONTENTS)
+        output = Path(cli("extract", archive, base, f"marker-{name}")["path"])
+        assert (output / "payload.txt").read_bytes() == CONTENTS
+
+
 def test_disk_zip(base):
     zip_tool = shutil.which("zip")
     if not zip_tool:
@@ -1403,6 +1416,7 @@ def test_disk_zip(base):
     parked.rename(middle)
     last.rename(work / "without-directory")
     assert last.name.lower() in cli("test", first, error="archive")["message"].lower()
+    assert last.name.lower() in cli("test", middle, error="archive")["message"].lower()
     (work / "without-directory").rename(last)
     # A complete ordinary ZIP renamed .z02 must still open independently.
     with ZipFile(middle, "w") as archive:
@@ -1490,6 +1504,7 @@ def main():
         test_password_retry_with_legacy_name(folder, base)
         test_extraction_progress(base)
         test_created_volumes(folder, base)
+        test_zip_with_spanning_marker(base)
         test_disk_zip(base)
         test_content_detection(base)
         test_embedded_creation(base)
